@@ -3,115 +3,167 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Needit</title>
+    <title>Needit - Ana Sayfa</title>
+    <script src="js/theme-init.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="bg-body-tertiary">
+<body>
 
-<!-- Navbar -->
-<nav class="navbar navbar-expand-lg navbar-light bg-white sticky-top shadow-sm">
-    <div class="container">
-        <a class="navbar-brand text-primary fw-bold fs-4" href="index.html">Needit.</a>
-        <div class="d-flex align-items-center">
-            <a href="profile.html?user=me" id="navProfileLink" class="text-decoration-none">
-                <span id="navKarma" class="badge bg-warning text-dark me-3 rounded-pill p-2"><i class="bi bi-star-fill"></i> <span id="karmaScore">0</span> Karma</span>
-                <img id="navAvatar" src="" class="rounded-circle border me-2" style="width: 35px; height: 35px; object-fit: cover; display: none;">
-                <span id="navUsername" class="me-3 fw-semibold text-muted text-dark"></span>
-            </a>
-            <button id="logoutBtn" class="btn btn-outline-danger btn-sm rounded-pill">Çıkış Yap</button>
+<header id="appNavbar"></header>
+
+<div class="container mt-3 mt-md-4 pb-5">
+    <!-- Mobile Quick Bar -->
+    <div class="d-md-none mb-3">
+        <div class="d-flex gap-2 overflow-auto pb-2 align-items-center">
+            <a href="create.html" class="btn btn-sm btn-primary rounded-pill text-nowrap fw-semibold"><i class="bi bi-plus-lg"></i> Paylaş</a>
+            <button type="button" id="mobileDmBtn" class="btn btn-sm btn-soft rounded-pill text-nowrap"><i class="bi bi-chat-dots"></i> Mesajlar</button>
+            <button type="button" id="mobileCreateCommunityBtn" class="btn btn-sm btn-soft rounded-pill text-nowrap"><i class="bi bi-people"></i> + Topluluk</button>
+            <div id="mobileCommunityChips" class="d-flex gap-1"></div>
         </div>
     </div>
-</nav>
 
-<div class="container mt-4">
-    <div class="row">
-        <!-- Sidebar Navigation -->
-        <div class="col-md-3 mb-4 d-none d-md-block">
-            <div class="card border-0 shadow-sm rounded-4 sticky-top" style="top: 80px;">
+    <div class="row g-4">
+        <!-- Left Sidebar -->
+        <aside class="col-md-3 d-none d-md-block">
+            <div class="card rounded-4 mb-3 sticky-top" style="top: 76px;">
                 <div class="card-body p-2">
-                    <ul class="nav flex-column nav-pills custom-nav">
+                    <ul class="nav flex-column nav-pills custom-nav mb-2">
                         <li class="nav-item">
-                            <a class="nav-link active rounded-3 mb-1" href="#" id="nav-feed"><i class="bi bi-house-door me-2"></i> Ana Sayfa</a>
+                            <a class="nav-link active rounded-3 mb-1" href="#" data-feed-filter="all"><i class="bi bi-globe2 me-2"></i>Tüm Akış</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1 text-dark" href="#" id="nav-dm" data-bs-toggle="modal" data-bs-target="#dmModal"><i class="bi bi-chat-dots me-2"></i> Mesajlar</a>
+                            <a class="nav-link rounded-3 mb-1" href="#" data-feed-filter="subscribed"><i class="bi bi-bookmark-heart me-2"></i>Takip Ettiklerim</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link rounded-3 mb-1" href="#" id="sidebarDmLink"><i class="bi bi-chat-dots me-2"></i>Mesajlar</a>
                         </li>
                     </ul>
+                    <hr class="my-2">
+                    <div class="d-flex justify-content-between align-items-center px-2 mb-2">
+                        <span class="small fw-bold text-muted text-uppercase">Topluluklar</span>
+                        <button type="button" id="openCreateCommunityBtn" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold">+ Oluştur</button>
+                    </div>
+                    <div id="sidebarCommunities" class="list-group list-group-flush">
+                        <div class="small text-muted p-2">Yükleniyor...</div>
+                    </div>
                 </div>
             </div>
-        </div>
+        </aside>
 
         <!-- Main Feed -->
-        <div class="col-md-6 mb-4">
-            <!-- Create Post Link Card -->
-            <div class="card border-0 shadow-sm rounded-4 mb-4">
-                <div class="card-body d-flex align-items-center">
-                    <img id="indexAvatarImg" src="" class="post-avatar me-3 mb-0" style="width: 45px; height: 45px; object-fit: cover; display: none;">
-                    <div class="post-avatar me-3 mb-0" style="width: 45px; height: 45px;" id="indexAvatar"></div>
-                    <a href="create.html" class="form-control rounded-pill bg-light border-0 py-2 text-decoration-none text-muted d-flex align-items-center">
-                        <span class="ps-2">Ne düşünüyorsun? Yeni bir gönderi oluştur...</span>
+        <main class="col-12 col-md-6">
+            <!-- Composer Card (Logged in) -->
+            <div id="composerCard" class="card rounded-4 mb-3 d-none">
+                <div class="card-body d-flex align-items-center gap-3 py-3">
+                    <img id="indexAvatarImg" src="" class="post-avatar mb-0 object-fit-cover d-none" style="width:42px;height:42px;" alt="">
+                    <div class="post-avatar mb-0" style="width:42px;height:42px;" id="indexAvatar">?</div>
+                    <a href="create.html" class="form-control rounded-pill bg-soft py-2 text-decoration-none text-muted">
+                        Ne düşünüyorsun? Yeni gönderi oluştur...
                     </a>
                 </div>
             </div>
 
-            <!-- Posts Container -->
-            <div id="postsContainer">
-                <div class="text-center text-muted py-5">
-                    <div class="spinner-border text-primary" role="status"></div>
-                    <p class="mt-2">Gönderiler yükleniyor...</p>
+            <!-- Guest Welcome Banner -->
+            <div id="guestBanner" class="card rounded-4 mb-3 d-none">
+                <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h6 class="fw-bold mb-1">Needit Topluluklarına Hoş Geldin!</h6>
+                        <p class="small text-muted mb-0">Oy vermek, yorum yapmak ve topluluklara katılmak için oturum aç.</p>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a href="login.html" class="btn btn-sm btn-soft rounded-pill px-3">Giriş Yap</a>
+                        <a href="login.html?tab=register" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">Kayıt Ol</a>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Right Sidebar (Empty/Trending) -->
-        <div class="col-md-3 d-none d-md-block">
-            <div class="card border-0 shadow-sm rounded-4 sticky-top" style="top: 80px;">
-                <div class="card-body">
-                    <h6 class="text-muted fw-bold mb-3">Sizin İçin Önerilenler</h6>
-                    <p class="small text-muted">Burası şimdilik boş, ama yakında harika şeyler olacak!</p>
+            <!-- Search Banner -->
+            <div id="searchStatusBanner" class="alert alert-info rounded-4 d-flex justify-content-between align-items-center d-none">
+                <span>Arama sonuçları: <strong id="searchQueryText"></strong></span>
+                <a href="index.html" class="btn btn-sm btn-outline-info rounded-pill">Temizle</a>
+            </div>
+
+            <!-- Sort Bar -->
+            <div class="card rounded-4 mb-3">
+                <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div id="sortControls" class="sort-pills" role="group">
+                        <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>
+                        <button type="button" class="sort-pill" data-sort="new"><i class="bi bi-clock"></i>Yeni</button>
+                        <button type="button" class="sort-pill" data-sort="top"><i class="bi bi-trophy"></i>En İyi</button>
+                    </div>
+                    <select id="timeframeSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft d-none">
+                        <option value="all">Tüm Zamanlar</option>
+                        <option value="day">Bugün</option>
+                        <option value="week">Bu Hafta</option>
+                        <option value="month">Bu Ay</option>
+                    </select>
                 </div>
             </div>
-        </div>
+
+            <!-- Posts -->
+            <div id="postsContainer"></div>
+
+            <div class="text-center mt-3">
+                <button type="button" id="loadMoreBtn" class="btn btn-soft rounded-pill px-4 d-none">Daha Fazla Yükle</button>
+            </div>
+        </main>
+
+        <!-- Right Sidebar -->
+        <aside class="col-md-3 d-none d-md-block">
+            <div class="card rounded-4 sticky-top" style="top: 76px;">
+                <div class="card-body">
+                    <h6 class="fw-bold mb-3"><i class="bi bi-compass text-primary me-1"></i>Öne Çıkan Topluluklar</h6>
+                    <div id="trendingCommunities">
+                        <div class="small text-muted">Yükleniyor...</div>
+                    </div>
+                </div>
+            </div>
+        </aside>
     </div>
 </div>
 
-<!-- DM Modal -->
-<div class="modal fade" id="dmModal" tabindex="-1" aria-labelledby="dmModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content rounded-4 border-0 shadow">
-      <div class="modal-header border-bottom-0 pb-0">
-        <h5 class="modal-title fw-bold" id="dmModalLabel">Mesajlar</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+<!-- Create Community Modal -->
+<div class="modal fade" id="createCommunityModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 shadow">
+      <div class="modal-header border-bottom-0">
+        <h5 class="modal-title fw-bold">Yeni Topluluk Oluştur</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
       </div>
-      <div class="modal-body">
-        <div class="row g-0 h-100" style="min-height: 400px;">
-            <!-- Users List -->
-            <div class="col-4 border-end pe-3">
-                <div id="dmUsersList" class="list-group list-group-flush border-0">
-                    <div class="text-center text-muted small mt-3">Kullanıcılar yükleniyor...</div>
-                </div>
-            </div>
-            <!-- Chat Area -->
-            <div class="col-8 ps-3 d-flex flex-column">
-                <div id="chatHeader" class="fw-bold mb-3 text-primary d-none">Seçili Kullanıcı</div>
-                <div id="chatMessages" class="flex-grow-1 overflow-auto mb-3 bg-light rounded-3 p-3" style="max-height: 350px; min-height:350px;">
-                    <div class="text-muted small text-center mt-5">Sohbet başlatmak için bir kullanıcı seçin.</div>
-                </div>
-                <form id="dmForm" class="d-none mt-auto d-flex">
-                    <input type="text" id="dmInput" class="form-control rounded-pill bg-light border-0 me-2" placeholder="Mesaj yaz..." autocomplete="off">
-                    <button type="submit" class="btn btn-primary rounded-circle"><i class="bi bi-send-fill"></i></button>
-                </form>
-            </div>
+      <form id="createCommunityForm">
+        <div class="modal-body pt-0">
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Kısa Ad (n/...)</label>
+            <input type="text" id="commName" class="form-control bg-soft" placeholder="ornek_topluluk" minlength="3" maxlength="24" pattern="[a-z0-9_]+" required>
+            <div class="form-text">Yalnızca küçük harf, rakam ve alt çizgi (_).</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Görünen Başlık</label>
+            <input type="text" id="commDisplayName" class="form-control bg-soft" placeholder="Örnek Topluluk" minlength="3" maxlength="64" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-semibold">Açıklama</label>
+            <textarea id="commDescription" class="form-control bg-soft" rows="2" maxlength="500" placeholder="Bu topluluk ne hakkında?"></textarea>
+          </div>
+          <div>
+            <label class="form-label small fw-semibold">Tema Rengi</label>
+            <input type="color" id="commColor" class="form-control form-control-color" value="#4a76a8">
+          </div>
         </div>
-      </div>
+        <div class="modal-footer border-top-0">
+          <button type="button" class="btn btn-soft rounded-pill px-3" data-bs-dismiss="modal">İptal</button>
+          <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">Oluştur</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script src="js/app.js"></script>
+<script type="module" src="js/pages/feed.js"></script>
 </body>
 </html>

@@ -3,3 +3,6 @@ node_modules/
 needit.db
 needit.db-journal
 public/uploads/
+*.log
+.DS_Store
+coverage/

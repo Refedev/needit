@@ -1,116 +1,197 @@
+const fs = require('fs');
+const path = require('path');
 const { Pool } = require('pg');
-require('dotenv').config();
+const { DATABASE_URL, NODE_ENV, DEV_IN_MEMORY_DB } = require('../config/env');
 
-const pool = new Pool({
-    connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/needit',
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-});
+let activeBackend = null;
+let initPromise = null;
 
-const initDb = async () => {
+function createPgBackend() {
+    const pgPool = new Pool({
+        connectionString: DATABASE_URL,
+        ssl: NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+    });
+
+    return {
+        isInMemory: false,
+        async query(sql, params) {
+            return pgPool.query(sql, params);
+        },
+        async connect() {
+            const client = await pgPool.connect();
+            client.execMigration = (sql) => client.query(sql);
+            return client;
+        },
+        async end() {
+            await pgPool.end();
+        }
+    };
+}
+
+async function createPgliteBackend() {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const pglite = new PGlite();
+    await pglite.waitReady;
+
+    // Serialize transaction clients on the single PGlite connection so BEGIN/COMMIT never interleave.
+    let lockQueue = Promise.resolve();
+    const acquireLock = () => {
+        let release;
+        const next = new Promise((resolve) => {
+            release = resolve;
+        });
+        const prev = lockQueue;
+        lockQueue = prev.then(() => next);
+        return prev.then(() => release);
+    };
+
+    const normalizeResult = (res) => ({
+        rows: res.rows || [],
+        rowCount: res.affectedRows ?? (res.rows ? res.rows.length : 0)
+    });
+
+    return {
+        isInMemory: true,
+        async query(sql, params) {
+            const release = await acquireLock();
+            try {
+                const res = await pglite.query(sql, params);
+                return normalizeResult(res);
+            } finally {
+                release();
+            }
+        },
+        async connect() {
+            const release = await acquireLock();
+            let released = false;
+            return {
+                async query(sql, params) {
+                    const res = await pglite.query(sql, params);
+                    return normalizeResult(res);
+                },
+                async execMigration(sql) {
+                    await pglite.exec(sql);
+                },
+                release() {
+                    if (!released) {
+                        released = true;
+                        release();
+                    }
+                }
+            };
+        },
+        async end() {
+            await pglite.close();
+        }
+    };
+}
+
+async function ensureBackend() {
+    if (activeBackend) return activeBackend;
+    if (DEV_IN_MEMORY_DB) {
+        activeBackend = await createPgliteBackend();
+    } else {
+        activeBackend = createPgBackend();
+    }
+    return activeBackend;
+}
+
+async function runMigrations(backend) {
+    const migrationsDir = path.join(__dirname, 'migrations');
+    const files = fs.readdirSync(migrationsDir)
+        .filter((f) => f.endsWith('.sql'))
+        .sort();
+
+    const client = await backend.connect();
     try {
-        const createUsersTable = `
-            CREATE TABLE IF NOT EXISTS users (
-                id SERIAL PRIMARY KEY,
-                username VARCHAR(255) UNIQUE NOT NULL,
-                password VARCHAR(255) NOT NULL,
-                karma INTEGER DEFAULT 500,
-                avatar_url TEXT,
-                avatar_config TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        await client.query(`
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                filename VARCHAR(255) PRIMARY KEY,
+                applied_at TIMESTAMPTZ DEFAULT NOW()
             )
-        `;
+        `);
 
-        const createPostsTable = `
-            CREATE TABLE IF NOT EXISTS posts (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                type VARCHAR(50) NOT NULL,
-                content TEXT,
-                media_url TEXT,
-                is_edited INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `;
+        const appliedRes = await client.query('SELECT filename FROM schema_migrations');
+        const applied = new Set(appliedRes.rows.map((r) => r.filename));
 
-        const createCommentsTable = `
-            CREATE TABLE IF NOT EXISTS comments (
-                id SERIAL PRIMARY KEY,
-                post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                content TEXT,
-                media_url TEXT,
-                is_edited INTEGER DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `;
+        for (const file of files) {
+            if (applied.has(file)) continue;
+            const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+            await client.query('BEGIN');
+            try {
+                if (typeof client.execMigration === 'function') {
+                    await client.execMigration(sql);
+                } else {
+                    await client.query(sql);
+                }
+                await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [file]);
+                await client.query('COMMIT');
+            } catch (err) {
+                await client.query('ROLLBACK');
+                throw err;
+            }
+        }
+    } finally {
+        client.release();
+    }
+}
 
-        const createVotesTable = `
-            CREATE TABLE IF NOT EXISTS votes (
-                id SERIAL PRIMARY KEY,
-                post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                vote_type INTEGER NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(post_id, user_id)
-            )
-        `;
+async function initDb() {
+    if (!initPromise) {
+        initPromise = (async () => {
+            const backend = await ensureBackend();
+            await runMigrations(backend);
+            if (NODE_ENV !== 'test') {
+                console.log(
+                    backend.isInMemory
+                        ? '[db] In-memory PostgreSQL (PGlite) initialized and migrated.'
+                        : '[db] PostgreSQL connected and migrated.'
+                );
+            }
+            return backend;
+        })().catch((err) => {
+            initPromise = null;
+            throw err;
+        });
+    }
+    return initPromise;
+}
 
-        const createMessagesTable = `
-            CREATE TABLE IF NOT EXISTS messages (
-                id SERIAL PRIMARY KEY,
-                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                content TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `;
+async function closeDb() {
+    if (activeBackend) {
+        const b = activeBackend;
+        activeBackend = null;
+        initPromise = null;
+        await b.end();
+    }
+}
 
-        const createPostAwardsTable = `
-            CREATE TABLE IF NOT EXISTS post_awards (
-                id SERIAL PRIMARY KEY,
-                post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
-                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                award_type VARCHAR(255) NOT NULL,
-                cost INTEGER NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `;
+async function resetTestDb() {
+    if (!DEV_IN_MEMORY_DB) {
+        throw new Error('resetTestDb is only allowed in in-memory/test mode.');
+    }
+    await closeDb();
+    return initDb();
+}
 
-        const createUserExclusiveAwardsTable = `
-            CREATE TABLE IF NOT EXISTS user_exclusive_awards (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                award_type VARCHAR(255) NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        `;
-
-        const createUserInventoryTable = `
-            CREATE TABLE IF NOT EXISTS user_inventory (
-                id SERIAL PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                award_type VARCHAR(255) NOT NULL,
-                count INTEGER DEFAULT 0,
-                UNIQUE(user_id, award_type)
-            )
-        `;
-
-        await pool.query(createUsersTable);
-        await pool.query(createPostsTable);
-        await pool.query(createCommentsTable);
-        await pool.query(createVotesTable);
-        await pool.query(createMessagesTable);
-        await pool.query(createPostAwardsTable);
-        await pool.query(createUserExclusiveAwardsTable);
-        await pool.query(createUserInventoryTable);
-
-        console.log('PostgreSQL database tables initialized/updated.');
-    } catch (err) {
-        console.error('Error initializing PostgreSQL database:', err);
+const pool = {
+    async query(sql, params) {
+        const backend = await ensureBackend();
+        return backend.query(sql, params);
+    },
+    async connect() {
+        const backend = await ensureBackend();
+        return backend.connect();
+    },
+    async end() {
+        return closeDb();
     }
 };
 
 module.exports = {
     pool,
-    initDb
+    initDb,
+    closeDb,
+    resetTestDb,
+    runMigrations
 };

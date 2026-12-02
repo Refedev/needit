@@ -1,49 +1,135 @@
 const express = require('express');
-const router = express.Router();
+const { z } = require('zod');
 const { pool } = require('../db/database');
-const { authenticateToken } = require('./authMiddleware');
+const { authenticateToken } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const { emitToUser } = require('../socket');
+const AppError = require('../utils/AppError');
 
-// Get list of users (excluding self) to message
-router.get('/users', authenticateToken, async (req, res) => {
-    try {
-        const result = await pool.query('SELECT id, username FROM users WHERE id != $1', [req.user.id]);
-        res.json(result.rows);
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+const router = express.Router();
+
+const dmUsersQuerySchema = z.object({
+    q: z.string().trim().max(50).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(30)
 });
 
-// Get chat history with a specific user
-router.get('/history/:userId', authenticateToken, async (req, res) => {
+const historyParamsSchema = z.object({
+    userId: z.coerce.number().int().positive('Geçersiz kullanıcı kimliği.')
+});
+
+const historyQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    before: z.coerce.number().int().positive().optional()
+});
+
+const sendMessageSchema = z.object({
+    receiverId: z.coerce.number().int().positive('Geçersiz alıcı.'),
+    content: z.string().trim().min(1, 'Mesaj boş olamaz.').max(2000, 'Mesaj en fazla 2000 karakter olabilir.')
+});
+
+router.get('/users', authenticateToken, validate({ query: dmUsersQuerySchema }), async (req, res, next) => {
+    const { q, limit } = req.validated.query;
     const currentUserId = req.user.id;
-    const otherUserId = req.params.userId;
 
     try {
-        const result = await pool.query(`
-            SELECT * FROM messages
-            WHERE (sender_id = $1 AND receiver_id = $2)
-               OR (sender_id = $3 AND receiver_id = $4)
-            ORDER BY created_at ASC
-        `, [currentUserId, otherUserId, otherUserId, currentUserId]);
+        const params = [currentUserId];
+        let searchSql = '';
+        if (q) {
+            params.push(`%${q}%`);
+            searchSql = `AND u.username ILIKE $${params.length}`;
+        }
+        params.push(limit);
+
+        const result = await pool.query(
+            `SELECT
+                u.id,
+                u.username,
+                u.avatar_url,
+                last_msg.content AS last_message,
+                last_msg.created_at AS last_message_at
+             FROM users u
+             LEFT JOIN LATERAL (
+                SELECT m.content, m.created_at
+                FROM messages m
+                WHERE (m.sender_id = $1 AND m.receiver_id = u.id)
+                   OR (m.sender_id = u.id AND m.receiver_id = $1)
+                ORDER BY m.created_at DESC, m.id DESC
+                LIMIT 1
+             ) last_msg ON TRUE
+             WHERE u.id != $1 ${searchSql}
+             ORDER BY last_msg.created_at DESC NULLS LAST, u.username ASC
+             LIMIT $${params.length}`,
+            params
+        );
         res.json(result.rows);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 
-// Save a new message
-router.post('/send', authenticateToken, async (req, res) => {
-    const { receiverId, content } = req.body;
+router.get('/history/:userId', authenticateToken, validate({ params: historyParamsSchema, query: historyQuerySchema }), async (req, res, next) => {
+    const currentUserId = req.user.id;
+    const otherUserId = req.validated.params.userId;
+    const { limit, before } = req.validated.query;
+
+    try {
+        const params = [currentUserId, otherUserId, limit];
+        let beforeSql = '';
+        if (before) {
+            params.push(before);
+            beforeSql = `AND id < $${params.length}`;
+        }
+
+        const result = await pool.query(
+            `SELECT * FROM (
+                SELECT id, sender_id, receiver_id, content, created_at
+                FROM messages
+                WHERE ((sender_id = $1 AND receiver_id = $2)
+                    OR (sender_id = $2 AND receiver_id = $1))
+                  ${beforeSql}
+                ORDER BY created_at DESC, id DESC
+                LIMIT $3
+             ) sub
+             ORDER BY created_at ASC, id ASC`,
+            params
+        );
+        res.json(result.rows);
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/send', authenticateToken, validate({ body: sendMessageSchema }), async (req, res, next) => {
+    const { receiverId, content } = req.validated.body;
     const senderId = req.user.id;
 
+    if (receiverId === senderId) {
+        return next(new AppError(400, 'Kendinize mesaj gönderemezsiniz.'));
+    }
+
     try {
+        const userRes = await pool.query('SELECT id FROM users WHERE id = $1', [receiverId]);
+        if (userRes.rows.length === 0) {
+            return next(new AppError(404, 'Alıcı kullanıcı bulunamadı.'));
+        }
+
         const result = await pool.query(
-            'INSERT INTO messages (sender_id, receiver_id, content) VALUES ($1, $2, $3) RETURNING id',
+            `INSERT INTO messages (sender_id, receiver_id, content)
+             VALUES ($1, $2, $3)
+             RETURNING id, sender_id, receiver_id, content, created_at`,
             [senderId, receiverId, content]
         );
-        res.status(201).json({ id: result.rows[0].id, message: 'Message saved' });
+        const saved = result.rows[0];
+
+        const io = req.app.get('io');
+        emitToUser(io, receiverId, 'receive_message', {
+            ...saved,
+            sender_username: req.user.username
+        });
+
+        res.status(201).json(saved);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        next(err);
     }
 });
 

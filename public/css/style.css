@@ -1,209 +1,862 @@
-/* Göz Yormayan Modern Özel Tasarım (Bootstrap Üzerine) */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+:root {
+    --page-bg: #f3f5f9;
+    --card-bg: #ffffff;
+    --footer-bg: #f8fafc;
+    --surface-subtle: #edf1f7;
+    --surface-hover: #e2e8f0;
+    --border-color: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --text-main: #0f172a;
+    --text-muted: #64748b;
 
-body {
-    font-family: 'Inter', sans-serif;
-    color: #333;
-    background-color: #f3f6f8 !important; /* Soft, yormayan arka plan */
+    --primary-color: #3b76f6;
+    --primary-hover: #2563eb;
+    --primary-soft: rgba(59, 118, 246, 0.12);
+
+    --upvote-color: #ff4500;
+    --upvote-soft: rgba(255, 69, 0, 0.12);
+    --downvote-color: #6366f1;
+    --downvote-soft: rgba(99, 102, 241, 0.12);
+
+    --navbar-bg: rgba(255, 255, 255, 0.86);
+    --card-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    --card-shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.08);
+    --karma-bg: rgba(245, 158, 11, 0.14);
+    --karma-border: rgba(245, 158, 11, 0.32);
+    --karma-text: #b45309;
+
+    /* Sync Bootstrap 5.3 CSS Variables */
+    --bs-body-bg: var(--page-bg);
+    --bs-body-color: var(--text-main);
+    --bs-emphasis-color: var(--text-main);
+    --bs-secondary-color: var(--text-muted);
+    --bs-tertiary-bg: var(--surface-subtle);
+    --bs-secondary-bg: var(--surface-subtle);
+    --bs-border-color: var(--border-color);
+    --bs-card-bg: var(--card-bg);
+    --bs-dropdown-bg: var(--card-bg);
+    --bs-dropdown-border-color: var(--border-color);
+    --bs-dropdown-link-color: var(--text-main);
+    --bs-dropdown-link-hover-bg: var(--surface-subtle);
+    --bs-dropdown-link-hover-color: var(--text-main);
+    --bs-modal-bg: var(--card-bg);
+    --bs-modal-border-color: var(--border-color);
 }
 
-/* Renk Paleti ve Temel Stiller */
-:root {
-    --primary-color: #4a76a8; /* Reddit / VK karışımı soft mavi */
-    --primary-hover: #3b5f87;
-    --soft-bg: #eef2f5;
-    --border-color: #e0e5ea;
+[data-bs-theme="dark"] {
+    --page-bg: #0b0f17;
+    --card-bg: #131924;
+    --footer-bg: #10151f;
+    --surface-subtle: #1c2433;
+    --surface-hover: #253044;
+    --border-color: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --text-main: #eef2f7;
+    --text-muted: #8b9bb4;
+
+    --primary-color: #5b95ff;
+    --primary-hover: #79a9ff;
+    --primary-soft: rgba(91, 149, 255, 0.16);
+
+    --upvote-color: #ff5722;
+    --upvote-soft: rgba(255, 87, 34, 0.18);
+    --downvote-color: #818cf8;
+    --downvote-soft: rgba(129, 140, 248, 0.18);
+
+    --navbar-bg: rgba(15, 20, 30, 0.86);
+    --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+    --card-shadow-hover: 0 10px 28px rgba(0, 0, 0, 0.42);
+    --karma-bg: rgba(245, 158, 11, 0.15);
+    --karma-border: rgba(251, 191, 36, 0.3);
+    --karma-text: #fbbf24;
+
+    --bs-body-bg: var(--page-bg);
+    --bs-body-color: var(--text-main);
+    --bs-emphasis-color: var(--text-main);
+    --bs-secondary-color: var(--text-muted);
+    --bs-tertiary-bg: var(--surface-subtle);
+    --bs-secondary-bg: var(--surface-subtle);
+    --bs-border-color: var(--border-color);
+    --bs-card-bg: var(--card-bg);
+    --bs-dropdown-bg: var(--card-bg);
+    --bs-dropdown-border-color: var(--border-strong);
+    --bs-dropdown-link-color: var(--text-main);
+    --bs-dropdown-link-hover-bg: var(--surface-subtle);
+    --bs-dropdown-link-hover-color: var(--text-main);
+    --bs-modal-bg: var(--card-bg);
+    --bs-modal-border-color: var(--border-strong);
+}
+
+html, body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--text-main);
+    background-color: var(--page-bg) !important;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
 }
 
 .text-primary {
     color: var(--primary-color) !important;
 }
 
+.text-muted {
+    color: var(--text-muted) !important;
+}
+
 .btn-primary {
     background-color: var(--primary-color);
     border-color: var(--primary-color);
+    color: #fff;
 }
 
-.btn-primary:hover {
+.btn-primary:hover,
+.btn-primary:focus {
     background-color: var(--primary-hover);
     border-color: var(--primary-hover);
+    color: #fff;
+}
+
+.btn-outline-primary {
+    color: var(--primary-color);
+    border-color: var(--primary-color);
+}
+
+.btn-outline-primary:hover,
+.btn-outline-primary:focus {
+    background-color: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #fff;
+}
+
+/* Theme-Aware Secondary / Soft Controls */
+.btn-soft {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-soft:hover,
+.btn-soft:focus {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+}
+
+/* Defensive override in case any third-party widget renders .btn-light in dark mode */
+[data-bs-theme="dark"] .btn-light {
+    background-color: var(--surface-subtle);
+    border-color: var(--border-color);
+    color: var(--text-main);
+}
+
+[data-bs-theme="dark"] .btn-light:hover {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-main);
 }
 
 .bg-soft {
-    background-color: var(--soft-bg) !important;
-    border: none;
+    background-color: var(--surface-subtle) !important;
+    border-color: var(--border-color) !important;
+    color: var(--text-main);
 }
 
 .bg-soft:focus {
-    background-color: #fff !important;
-    box-shadow: 0 0 0 0.25rem rgba(74, 118, 168, 0.25);
+    background-color: var(--card-bg) !important;
+    border-color: var(--primary-color) !important;
+    box-shadow: 0 0 0 0.2rem var(--primary-soft) !important;
+    color: var(--text-main);
 }
 
-.resize-none {
-    resize: none;
+.form-control,
+.form-select {
+    color: var(--text-main);
+    border-color: var(--border-color);
 }
 
-/* Kart Stilleri */
-.card {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
+.form-control::placeholder {
+    color: var(--text-muted);
+    opacity: 0.85;
 }
 
-.auth-card {
-    border-radius: 20px;
+/* Navbar */
+.needit-navbar {
+    background-color: var(--navbar-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border-color);
+    z-index: 1030;
 }
 
-/* Sol Menü / Sidebar */
+.brand-logo {
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--text-main) !important;
+    text-decoration: none;
+}
+
+.brand-dot {
+    color: var(--upvote-color);
+}
+
+.nav-search-group {
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.nav-search-group:focus-within {
+    background-color: var(--card-bg);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.nav-search-group .input-group-text,
+.nav-search-group .form-control {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--text-main);
+}
+
+.nav-icon-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-icon-btn:hover,
+.nav-icon-btn:focus {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--primary-color);
+}
+
+.nav-profile-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 3px 10px 3px 4px;
+    border-radius: 999px;
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    text-decoration: none;
+    color: var(--text-main);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.nav-profile-pill:hover {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+}
+
+.karma-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background-color: var(--karma-bg);
+    border: 1px solid var(--karma-border);
+    color: var(--karma-text);
+    font-weight: 700;
+    font-size: 0.78rem;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+/* Surfaces & Cards */
+.card,
+.surface-card {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--card-shadow);
+    color: var(--text-main);
+}
+
+.modal-content {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+}
+
+.dropdown-menu {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+}
+
+.dropdown-item {
+    color: var(--text-main);
+}
+
+.dropdown-item:hover,
+.dropdown-item:focus {
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
+}
+
+.list-group-item {
+    background-color: transparent;
+    color: var(--text-main);
+    border-color: var(--border-color);
+}
+
+.list-group-item-action:hover,
+.list-group-item-action:focus {
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
+}
+
+/* Sidebar Nav */
 .custom-nav .nav-link {
-    color: #555;
+    color: var(--text-muted);
     font-weight: 500;
-    transition: background-color 0.2s;
+    padding: 0.55rem 0.85rem;
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .custom-nav .nav-link:hover {
-    background-color: rgba(74, 118, 168, 0.1);
-    color: var(--primary-color) !important;
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
 }
 
 .custom-nav .nav-link.active {
-    background-color: rgba(74, 118, 168, 0.15) !important;
+    background-color: var(--primary-soft) !important;
     color: var(--primary-color) !important;
+    font-weight: 600;
 }
 
-/* Gönderi Kartları */
+.community-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Sort Segmented Pills */
+.sort-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.sort-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.38rem 0.9rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.sort-pill:hover {
+    background-color: var(--surface-subtle);
+    color: var(--text-main);
+}
+
+.sort-pill.active {
+    background-color: var(--primary-soft);
+    border-color: rgba(91, 149, 255, 0.25);
+    color: var(--primary-color);
+}
+
+/* Post Cards */
 .post-card {
-    background: #fff;
+    background-color: var(--card-bg);
     border: 1px solid var(--border-color);
     border-radius: 16px;
-    margin-bottom: 20px;
+    margin-bottom: 14px;
     overflow: hidden;
+    box-shadow: var(--card-shadow);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.post-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--card-shadow-hover);
 }
 
 .post-header {
     display: flex;
     align-items: center;
-    padding: 15px 20px 10px;
+    padding: 14px 18px 8px;
 }
 
 .post-avatar {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    background-color: var(--primary-color);
-    color: white;
+    background: linear-gradient(135deg, var(--primary-color), var(--primary-hover));
+    color: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: bold;
-    margin-right: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
 }
 
-.post-meta .username {
+.username {
     font-weight: 600;
-    color: #222;
+    color: var(--text-main);
+}
+
+.username:hover {
+    color: var(--primary-color);
+}
+
+.time {
+    font-size: 0.76rem;
+    color: var(--text-muted);
     display: block;
-    margin-bottom: -2px;
 }
 
-.post-meta .time {
-    font-size: 0.8rem;
-    color: #888;
+.post-title-link a {
+    color: var(--text-main);
+    transition: color 0.15s ease;
 }
 
-.post-content {
-    padding: 0 20px 15px;
-    font-size: 0.95rem;
-    line-height: 1.5;
+.post-title-link a:hover {
+    color: var(--primary-color) !important;
+}
+
+.post-snippet {
+    font-size: 0.93rem;
+    line-height: 1.55;
+    color: var(--text-muted);
+}
+
+.post-content.ql-editor {
+    padding: 0 0 12px;
+    font-size: 0.96rem;
+    line-height: 1.65;
+    color: var(--text-main);
 }
 
 .post-media {
-    width: 100%;
-    max-height: 500px;
+    max-width: 100%;
     object-fit: cover;
-    background: #f0f0f0;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border-color);
 }
 
 .post-footer {
     display: flex;
-    padding: 10px 20px;
+    padding: 10px 18px;
     border-top: 1px solid var(--border-color);
-    background-color: #fafbfc;
+    background-color: var(--footer-bg);
 }
 
-/* Oy (Vote) Sistemi */
+/* Unified Action & Vote Pills */
 .vote-controls {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    background: var(--soft-bg);
-    border-radius: 20px;
-    padding: 2px;
+    height: 34px;
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 0 3px;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.vote-controls.is-upvoted {
+    background-color: var(--upvote-soft);
+    border-color: rgba(255, 87, 34, 0.35);
+}
+
+.vote-controls.is-downvoted {
+    background-color: var(--downvote-soft);
+    border-color: rgba(129, 140, 248, 0.35);
+}
+
+.vote-controls-sm {
+    height: 28px;
 }
 
 .vote-btn {
     border: none;
     background: transparent;
-    color: #666;
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 1.1rem;
+    color: var(--text-muted);
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 1rem;
+    line-height: 1;
     cursor: pointer;
-    transition: color 0.2s, background 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
 }
 
 .vote-btn:hover {
-    background: rgba(0,0,0,0.05);
+    background-color: rgba(128, 128, 128, 0.14);
+    color: var(--text-main);
 }
 
-.vote-btn.upvote.active { color: #ff4500; }
-.vote-btn.downvote.active { color: #7193ff; }
+.vote-btn:active {
+    transform: scale(0.92);
+}
+
+.vote-btn.upvote.active {
+    color: var(--upvote-color);
+}
+
+.vote-btn.downvote.active {
+    color: var(--downvote-color);
+}
 
 .vote-score {
-    font-weight: 600;
-    font-size: 0.9rem;
-    min-width: 20px;
+    font-weight: 700;
+    font-size: 0.85rem;
+    min-width: 22px;
     text-align: center;
+    color: var(--text-main);
 }
 
-/* Yorumlar Alanı */
-.comments-section {
-    display: none;
-    padding: 15px 20px;
-    background: #fff;
-    border-top: 1px solid var(--border-color);
+.action-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+.action-pill:hover,
+.action-pill:focus {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+}
+
+.action-pill-sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 0.78rem;
+}
+
+.action-pill-static {
+    cursor: default;
+}
+
+.action-pill-static:hover {
+    background-color: var(--surface-subtle);
+    border-color: var(--border-color);
+    color: var(--text-muted);
+}
+
+.action-pill-award {
+    background-color: var(--karma-bg);
+    border-color: var(--karma-border);
+    color: var(--karma-text);
+}
+
+.action-pill-award:hover,
+.action-pill-award:focus {
+    background-color: rgba(245, 158, 11, 0.24);
+    border-color: rgba(251, 191, 36, 0.5);
+    color: var(--karma-text);
+}
+
+.icon-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.icon-pill:hover,
+.icon-pill:focus {
+    background-color: var(--surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+}
+
+.icon-pill.is-saved {
+    background-color: var(--primary-soft);
+    border-color: rgba(91, 149, 255, 0.35);
+    color: var(--primary-color);
+}
+
+/* Award Badges & Modal Cards */
+.award-badge {
+    background-color: var(--karma-bg);
+    color: var(--karma-text);
+    border: 1px solid var(--karma-border);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.award-option-card {
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    border-radius: 14px;
+    transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.award-option-card:hover {
+    transform: translateY(-2px);
+    background-color: var(--surface-hover);
+    border-color: var(--primary-color);
+    color: var(--text-main);
+}
+
+/* Comments & Threading */
 .comment-item {
-    background: var(--soft-bg);
-    padding: 10px 15px;
-    border-radius: 12px;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 14px 16px;
     margin-bottom: 10px;
 }
 
-.comment-meta {
-    font-size: 0.8rem;
-    margin-bottom: 4px;
+.comment-thread-line {
+    border-left: 2px solid var(--border-color) !important;
+    transition: border-color 0.15s ease;
 }
 
-/* DM / Mesajlaşma */
+.comment-thread-line:hover {
+    border-left-color: var(--primary-color) !important;
+}
+
+/* Profile */
+.profile-banner {
+    height: 104px;
+    background: linear-gradient(135deg, var(--primary-color), #6366f1);
+    opacity: 0.9;
+}
+
+.profile-avatar-wrap {
+    margin-top: -56px;
+    position: relative;
+    z-index: 2;
+}
+
+.profile-avatar-ring {
+    width: 112px;
+    height: 112px;
+    border: 4px solid var(--card-bg);
+    box-shadow: var(--card-shadow);
+}
+
+.profile-tabs {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: var(--card-shadow);
+}
+
+.profile-tabs .nav-link {
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.profile-tabs .nav-link.active {
+    background-color: var(--primary-color);
+    color: #fff;
+}
+
+.nav-tabs {
+    border-bottom-color: var(--border-color);
+}
+
+.nav-tabs .nav-link {
+    color: var(--text-muted);
+    border: 0;
+    border-bottom: 2px solid transparent;
+}
+
+.nav-tabs .nav-link:hover {
+    color: var(--text-main);
+}
+
+.nav-tabs .nav-link.active {
+    background-color: transparent;
+    color: var(--primary-color);
+    border-bottom: 2px solid var(--primary-color);
+    font-weight: 600;
+}
+
+/* Auth Shell */
+.auth-shell {
+    background:
+        radial-gradient(circle at 15% 15%, var(--primary-soft), transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(255, 87, 34, 0.08), transparent 40%),
+        var(--page-bg) !important;
+}
+
+.auth-card {
+    border-radius: 22px;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--card-shadow-hover);
+}
+
+.auth-tabs {
+    background-color: var(--surface-subtle);
+    border-radius: 999px;
+    padding: 4px;
+}
+
+.auth-tabs .nav-link {
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.auth-tabs .nav-link.active {
+    background-color: var(--primary-color);
+    color: #fff;
+}
+
+/* DM Bubbles & Users */
+.dm-user-item {
+    border-radius: 12px !important;
+    margin-bottom: 4px;
+    transition: background-color 0.15s ease;
+}
+
+.dm-user-item.active {
+    background-color: var(--primary-soft) !important;
+    color: var(--text-main) !important;
+    border-color: rgba(91, 149, 255, 0.3) !important;
+}
+
+.dm-messages-area {
+    background-color: var(--surface-subtle);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+}
+
 .message-bubble {
-    padding: 8px 14px;
+    padding: 9px 14px;
     border-radius: 18px;
     margin-bottom: 8px;
-    max-width: 75%;
+    max-width: 78%;
     font-size: 0.9rem;
     word-wrap: break-word;
 }
 
 .message-bubble.sent {
     background-color: var(--primary-color);
-    color: white;
-    align-self: flex-end;
+    color: #fff;
     border-bottom-right-radius: 4px;
 }
 
 .message-bubble.received {
-    background-color: #e4e6eb;
-    color: black;
-    align-self: flex-start;
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
     border-bottom-left-radius: 4px;
+}
+
+/* Quill Editor Light & Dark Harmony */
+.ql-toolbar.ql-snow {
+    border-color: var(--border-color) !important;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    background-color: var(--surface-subtle);
+}
+
+.ql-container.ql-snow {
+    border-color: var(--border-color) !important;
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+    background-color: var(--card-bg);
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: 0.95rem;
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-stroke {
+    stroke: var(--text-main);
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-fill {
+    fill: var(--text-main);
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-picker {
+    color: var(--text-main);
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-picker-options {
+    background-color: var(--card-bg);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-tooltip {
+    background-color: var(--card-bg);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+    box-shadow: var(--card-shadow-hover);
+}
+
+[data-bs-theme="dark"] .ql-snow .ql-tooltip input[type="text"] {
+    background-color: var(--surface-subtle);
+    border-color: var(--border-color);
+    color: var(--text-main);
+}
+
+.ql-editor.ql-blank::before {
+    color: var(--text-muted) !important;
+    font-style: normal !important;
+}
+
+.last-border-0:last-child {
+    border-bottom: 0 !important;
+}
+
+@media (min-width: 768px) {
+    .border-end-md {
+        border-right: 1px solid var(--border-color);
+    }
 }
