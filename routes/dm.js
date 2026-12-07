@@ -3,7 +3,7 @@ const { z } = require('zod');
 const { pool } = require('../db/database');
 const { authenticateToken } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
-const { emitToUser } = require('../socket');
+const { emitToUser, isUserOnline } = require('../socket');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -46,7 +46,14 @@ router.get('/users', authenticateToken, validate({ query: dmUsersQuerySchema }),
                 u.username,
                 u.avatar_url,
                 last_msg.content AS last_message,
-                last_msg.created_at AS last_message_at
+                last_msg.created_at AS last_message_at,
+                COALESCE((
+                    SELECT COUNT(*)::int
+                    FROM messages m2
+                    WHERE m2.sender_id = u.id
+                      AND m2.receiver_id = $1
+                      AND m2.is_read = FALSE
+                ), 0) AS unread_count
              FROM users u
              LEFT JOIN LATERAL (
                 SELECT m.content, m.created_at
@@ -56,12 +63,53 @@ router.get('/users', authenticateToken, validate({ query: dmUsersQuerySchema }),
                 ORDER BY m.created_at DESC, m.id DESC
                 LIMIT 1
              ) last_msg ON TRUE
-             WHERE u.id != $1 ${searchSql}
+             WHERE u.id != $1
+               AND NOT EXISTS (
+                   SELECT 1 FROM user_blocks ub
+                   WHERE (ub.blocker_id = $1 AND ub.blocked_id = u.id)
+                      OR (ub.blocker_id = u.id AND ub.blocked_id = $1)
+               )
+               ${searchSql}
              ORDER BY last_msg.created_at DESC NULLS LAST, u.username ASC
              LIMIT $${params.length}`,
             params
         );
-        res.json(result.rows);
+        const rows = result.rows.map((row) => ({
+            ...row,
+            is_online: isUserOnline(row.id)
+        }));
+        res.json(rows);
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.get('/unread-count', authenticateToken, async (req, res, next) => {
+    try {
+        const result = await pool.query(
+            `SELECT COUNT(*)::int AS unread_count
+             FROM messages
+             WHERE receiver_id = $1 AND is_read = FALSE`,
+            [req.user.id]
+        );
+        res.json({ unreadCount: result.rows[0]?.unread_count || 0 });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.put('/read/:userId', authenticateToken, validate({ params: historyParamsSchema }), async (req, res, next) => {
+    const currentUserId = req.user.id;
+    const otherUserId = req.validated.params.userId;
+
+    try {
+        await pool.query(
+            `UPDATE messages
+             SET is_read = TRUE
+             WHERE sender_id = $2 AND receiver_id = $1 AND is_read = FALSE`,
+            [currentUserId, otherUserId]
+        );
+        res.json({ markedRead: true });
     } catch (err) {
         next(err);
     }
@@ -73,6 +121,13 @@ router.get('/history/:userId', authenticateToken, validate({ params: historyPara
     const { limit, before } = req.validated.query;
 
     try {
+        await pool.query(
+            `UPDATE messages
+             SET is_read = TRUE
+             WHERE sender_id = $2 AND receiver_id = $1 AND is_read = FALSE`,
+            [currentUserId, otherUserId]
+        );
+
         const params = [currentUserId, otherUserId, limit];
         let beforeSql = '';
         if (before) {
@@ -93,7 +148,11 @@ router.get('/history/:userId', authenticateToken, validate({ params: historyPara
              ORDER BY created_at ASC, id ASC`,
             params
         );
-        res.json(result.rows);
+        const rows = result.rows.map((row) => ({
+            ...row,
+            is_online: isUserOnline(row.id)
+        }));
+        res.json(rows);
     } catch (err) {
         next(err);
     }
@@ -111,6 +170,16 @@ router.post('/send', authenticateToken, validate({ body: sendMessageSchema }), a
         const userRes = await pool.query('SELECT id FROM users WHERE id = $1', [receiverId]);
         if (userRes.rows.length === 0) {
             return next(new AppError(404, 'Alıcı kullanıcı bulunamadı.'));
+        }
+
+        const blockRes = await pool.query(
+            `SELECT id FROM user_blocks
+             WHERE (blocker_id = $1 AND blocked_id = $2)
+                OR (blocker_id = $2 AND blocked_id = $1)`,
+            [senderId, receiverId]
+        );
+        if (blockRes.rows.length > 0) {
+            return next(new AppError(403, 'Bu kullanıcıya mesaj gönderemezsiniz.'));
         }
 
         const result = await pool.query(

@@ -1,0 +1,52 @@
+# Needit
+
+**Needit**, Reddit benzeri topluluk odaklı bir sosyal tartışma ve içerik paylaşım platformudur. Express 5, PostgreSQL (ve yerel test/geliştirme için sıfır kurulumlu in-memory PGlite), Socket.IO ve Vanilla ES Modules + Bootstrap 5 üzerine kuruludur.
+
+## Özellikler
+
+- **Topluluklar & Moderasyon:** Topluluk oluşturma, katılma, sessize alma, kurallar, gönderi sabitleme/kilitleme/kaldırma, şikayet kuyruğu, kullanıcı yasaklama, renkli gönderi/üye flair şablonları, topluluk Wiki’si ve moderasyon günlüğü (`mod_logs`).
+- **Zengin İçerik Türleri:** Quill zengin metin editörü, sürükle-bırak çoklu medya yükleme (Cloudinary), anketler, crosspost, canlı bağlantı önizlemesi (SSRF korumalı) ve spoiler/NSFW/OC filtreleri.
+- **Sıralama, Arama & Özel Akışlar:** `hot`, `new`, `rising`, `controversial`, `top` sıralamaları, PostgreSQL Full-Text Search (`tsvector`), gelişmiş filtreler, cursor pagination ve kullanıcıların seçtiği topluluklardan oluşan Özel Akışlar (`/m/:id`).
+- **Gerçek Zamanlı Etkileşim (Socket.IO):** Anlık bildirimler, bildirim tercihleri, çevrimiçi durum noktası, gönderi detayında canlı yeni yorum sayacı ve yazıyor göstergeli/okundu takipli özel mesajlaşma (DM).
+- **Karma, Coin & Ödüller:** Gönderi/yorum karması ayrımı, coin ekonomisi ve başarım rozetleri.
+- **Modern Arayüz & PWA:** Light / Obsidian Dark tema, Bootstrap Icons (`1.11.3`), görsel lightbox, klavye kısayolları (`J`/`K`/`A`/`Z`/`S`/`/`/`?`), manifest & service worker desteği ve özel 404/offline sayfaları.
+- **Güvenlik & Üretim Hazırlığı:** Helmet CSP, rate limiting, `httpOnly` cookie + yenilenebilir refresh token, DOMPurify & `sanitize-html` XSS koruması, Zod doğrulaması, gzip sıkıştırma, `robots.txt`, `sitemap.xml`, RSS (`/n/:name.rss`), JSON-LD ve graceful shutdown.
+
+## Hızlı Başlangıç (Sıfır Kurulum — In-Memory DB)
+
+```bash
+npm install
+npm run dev:memory
+```
+
+Tarayıcıdan `http://localhost:3000` adresini açabilirsiniz. Demo kullanıcılar (`demo_admin`, `elif_dev`, `mert_tasarim` — şifre: `DemoPass123!`) ve örnek topluluklar eklemek için:
+
+```bash
+DEV_IN_MEMORY_DB=true npm run seed
+```
+
+## PostgreSQL & Docker ile Çalıştırma
+
+1. `.env.example` dosyasını `.env` olarak kopyalayıp `DATABASE_URL` ve `JWT_SECRET` (en az 32 karakter) değerlerini girin.
+2. Migrasyonları ve seed verisini çalıştırın:
+   ```bash
+   npm run migrate
+   npm run seed
+   npm start
+   ```
+3. Alternatif olarak tek komutla Docker Compose:
+   ```bash
+   docker compose up --build
+   ```
+
+## Testler
+
+```bash
+npm test
+npm audit --omit=dev
+```
+
+## Harici Servis Notları
+
+- **Cloudflare Turnstile (Opsiyonel Bot Koruması):** `TURNSTILE_SITE_KEY` ve `TURNSTILE_SECRET_KEY` ortam değişkenleri tanımlandığında `/api/auth/register` uç noktası Turnstile doğrulamasını etkinleştirir.
+- **E-posta Doğrulama / Şifre Sıfırlama & OAuth:** Harici SMTP sağlayıcısı veya OAuth istemci kimlik bilgileri gerektirdiği için çekirdek kurulumda harici anahtar bağımlılığı olmadan çalışacak şekilde opsiyonel bırakılmıştır.

@@ -1,13 +1,15 @@
 import { apiFetch } from '../api.js';
-import { initAuth, getCurrentUser, refreshCurrentUser } from '../state.js';
+import { initAuth, getCurrentUser, refreshCurrentUser, requireAuthOrRedirect, logout } from '../state.js';
 import { renderNavbar } from '../navbar.js';
 import { initRealtime, openDmModal } from '../dm.js';
 import { renderPostCard, attachPostListHandlers } from '../postCard.js';
-import { escapeHtml, safeUrl, formatRelativeTime } from '../sanitize.js';
+import { escapeHtml, safeUrl, formatRelativeTime, renderIcon } from '../sanitize.js';
 import { showToast } from '../toast.js';
+import { parseUsernameFromLocation, postUrl } from '../routes.js';
+import { renderCommentMarkdown } from '../markdown.js';
+import { confirmDialog } from '../confirm.js';
 
-const urlParams = new URLSearchParams(window.location.search);
-let profileUsername = urlParams.get('user');
+let profileUsername = parseUsernameFromLocation();
 let loadedUser = null;
 let cropper = null;
 
@@ -22,13 +24,44 @@ function updateAvatarPreview() {
         `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(me.username)}&hair=${encodeURIComponent(hair)}&mouth=${encodeURIComponent(mouth)}${glassesParam}`;
 }
 
+function renderCommentCard(c) {
+    const link = postUrl({ id: c.post_id, title: c.post_title, community_name: c.community_name });
+    return `
+        <a href="${link}" class="card rounded-4 mb-2 text-decoration-none d-block" style="color: var(--text-main);">
+            <div class="card-body p-3">
+                <div class="text-muted small mb-1">
+                    <span class="fw-semibold">${escapeHtml(c.post_title || c.post_snippet || 'Gönderi')}</span>
+                    &middot; ${formatRelativeTime(c.created_at)} &middot; ${c.score ?? 0} puan
+                </div>
+                <div class="small">${renderCommentMarkdown(c.content)}</div>
+            </div>
+        </a>
+    `;
+}
+
+async function loadOverview() {
+    const container = document.getElementById('userOverviewContainer');
+    try {
+        const items = await apiFetch(`/users/profile/${encodeURIComponent(profileUsername)}/overview`);
+        if (!items.length) {
+            container.innerHTML = '<div class="card rounded-4 p-4 text-center text-muted">Henüz etkinlik yok.</div>';
+            return;
+        }
+        container.innerHTML = items.map((it) => (
+            it.item_type === 'post' ? renderPostCard(it.post) : renderCommentCard(it.comment)
+        )).join('');
+    } catch {
+        container.innerHTML = '<div class="alert alert-danger">Genel bakış yüklenemedi.</div>';
+    }
+}
+
 async function loadUserPosts() {
     const container = document.getElementById('userPostsContainer');
     try {
         const posts = await apiFetch(`/users/profile/${encodeURIComponent(profileUsername)}/posts`);
         container.innerHTML = posts.length
-            ? posts.map(renderPostCard).join('')
-            : '<div class="card border-0 shadow-sm rounded-4 p-4 text-center text-muted">Henüz gönderi yok.</div>';
+            ? posts.map((p) => renderPostCard(p)).join('')
+            : '<div class="card rounded-4 p-4 text-center text-muted">Henüz gönderi yok.</div>';
     } catch {
         container.innerHTML = '<div class="alert alert-danger">Gönderiler yüklenemedi.</div>';
     }
@@ -38,37 +71,25 @@ async function loadUserComments() {
     const container = document.getElementById('userCommentsContainer');
     try {
         const comments = await apiFetch(`/users/profile/${encodeURIComponent(profileUsername)}/comments`);
-        if (!comments.length) {
-            container.innerHTML = '<div class="card border-0 shadow-sm rounded-4 p-4 text-center text-muted">Henüz yorum yok.</div>';
-            return;
-        }
-        container.innerHTML = comments.map((c) => `
-            <a href="post.html?id=${c.post_id}" class="card rounded-4 mb-2 text-decoration-none d-block" style="color: var(--text-main);">
-                <div class="card-body p-3">
-                    <div class="text-muted small mb-1">
-                        <span class="fw-semibold">${escapeHtml(c.post_title || c.post_snippet || 'Gönderi')}</span>
-                        &middot; ${formatRelativeTime(c.created_at)}
-                    </div>
-                    <div style="white-space: pre-wrap;">${escapeHtml(c.content)}</div>
-                </div>
-            </a>
-        `).join('');
+        container.innerHTML = comments.length
+            ? comments.map(renderCommentCard).join('')
+            : '<div class="card rounded-4 p-4 text-center text-muted">Henüz yorum yok.</div>';
     } catch {
         container.innerHTML = '<div class="alert alert-danger">Yorumlar yüklenemedi.</div>';
     }
 }
 
-async function loadSavedPosts() {
-    const container = document.getElementById('savedPostsContainer');
+async function loadOwnerCollection(endpoint, containerId, emptyText) {
+    const container = document.getElementById(containerId);
     if (!container) return;
     try {
-        const data = await apiFetch('/users/me/saved');
+        const data = await apiFetch(endpoint);
         const posts = data.posts || [];
         container.innerHTML = posts.length
-            ? posts.map(renderPostCard).join('')
-            : '<div class="card border-0 shadow-sm rounded-4 p-4 text-center text-muted">Henüz kaydettiğiniz gönderi yok.</div>';
+            ? posts.map((p) => renderPostCard(p)).join('')
+            : `<div class="card rounded-4 p-4 text-center text-muted">${emptyText}</div>`;
     } catch {
-        container.innerHTML = '<div class="alert alert-danger">Kaydedilen gönderiler yüklenemedi.</div>';
+        container.innerHTML = '<div class="alert alert-danger">İçerikler yüklenemedi.</div>';
     }
 }
 
@@ -78,7 +99,7 @@ async function loadProfile() {
         if (me) {
             profileUsername = me.username;
         } else {
-            window.location.href = 'login.html';
+            window.location.href = '/login';
             return;
         }
     }
@@ -86,13 +107,20 @@ async function loadProfile() {
     try {
         const user = await apiFetch(`/users/profile/${encodeURIComponent(profileUsername)}`);
         loadedUser = user;
-        document.title = `Needit - u/${user.username}`;
+        document.title = `u/${user.username} — Needit`;
 
         document.getElementById('profileUsername').textContent = `u/${user.username}`;
         document.getElementById('profileKarma').textContent = String(user.karma);
-        document.getElementById('profileStats').textContent = `${user.post_count || 0} Gönderi · ${user.comment_count || 0} Yorum`;
+        document.getElementById('profilePostKarma').textContent = String(user.post_karma ?? 0);
+        document.getElementById('profileCommentKarma').textContent = String(user.comment_karma ?? 0);
+        const statPosts = document.getElementById('profileStatPosts');
+        const statComments = document.getElementById('profileStatComments');
+        if (statPosts) statPosts.textContent = String(user.post_count || 0);
+        if (statComments) statComments.textContent = String(user.comment_count || 0);
+        document.getElementById('profileFollowers').textContent = String(user.follower_count || 0);
         document.getElementById('profileJoined').textContent = new Date(user.created_at).toLocaleDateString('tr-TR');
         document.getElementById('profileBio').textContent = user.bio || '';
+        document.getElementById('profileCakeBadge')?.classList.toggle('d-none', !user.is_cake_day);
 
         const avatarImg = document.getElementById('profileAvatar');
         const avatarFallback = document.getElementById('profileAvatarFallback');
@@ -110,21 +138,29 @@ async function loadProfile() {
 
         const awardsBox = document.getElementById('profileExclusiveAwards');
         if (awardsBox) {
-            awardsBox.innerHTML = (user.exclusiveAwards || []).map((a) => `
-                <span class="badge bg-primary-subtle text-primary-emphasis border rounded-pill px-3 py-1" title="${escapeHtml(a.description)}">
-                    ${escapeHtml(a.icon)} ${escapeHtml(a.award_type)}
-                </span>
-            `).join('');
+            awardsBox.innerHTML = (user.exclusiveAwards || []).map((a) => {
+                const tierCls = a.tier ? ` trophy-pill--${escapeHtml(a.tier)}` : '';
+                return `
+                <span class="trophy-pill${tierCls}" title="${escapeHtml(a.description)}">
+                    ${renderIcon(a.icon || 'bi-patch-check-fill')} <span>${escapeHtml(a.award_type)}</span>
+                </span>`;
+            }).join('');
         }
 
         const isMe = me && me.username === user.username;
         const editBtn = document.getElementById('editProfileBtn');
         const dmUserBtn = document.getElementById('dmProfileUserBtn');
-        const savedTabLi = document.getElementById('savedTabItem');
+        const followBtn = document.getElementById('followUserBtn');
+        const blockBtn = document.getElementById('blockUserBtn');
 
         if (isMe) {
             editBtn?.classList.remove('d-none');
-            savedTabLi?.classList.remove('d-none');
+            document.querySelectorAll('.owner-only-tab').forEach((el) => el.classList.remove('d-none'));
+            const coinBadge = document.getElementById('profileCoinBadge');
+            if (coinBadge) {
+                coinBadge.classList.remove('d-none');
+                document.getElementById('profileCoins').textContent = String(user.coins ?? 0);
+            }
             document.getElementById('bioInput').value = user.bio || '';
 
             if (user.avatar_config) {
@@ -138,23 +174,95 @@ async function loadProfile() {
                 }
             }
             updateAvatarPreview();
-            loadSavedPosts();
+
+            loadOwnerCollection('/users/me/saved', 'savedPostsContainer', 'Henüz kaydettiğiniz gönderi yok.');
+            loadOwnerCollection('/users/me/upvoted', 'upvotedPostsContainer', 'Henüz yukarı oy verdiğiniz gönderi yok.');
+            loadOwnerCollection('/users/me/downvoted', 'downvotedPostsContainer', 'Henüz aşağı oy verdiğiniz gönderi yok.');
+            loadOwnerCollection('/users/me/hidden', 'hiddenPostsContainer', 'Gizlediğiniz gönderi yok.');
         } else if (me) {
             dmUserBtn?.classList.remove('d-none');
+            followBtn?.classList.remove('d-none');
+            blockBtn?.classList.remove('d-none');
+            if (followBtn) {
+                followBtn.textContent = user.is_following ? 'Takip Ediliyor' : 'Takip Et';
+                followBtn.className = `btn rounded-pill px-4 fw-semibold ${user.is_following ? 'btn-soft' : 'btn-primary'}`;
+            }
+            if (blockBtn) {
+                blockBtn.textContent = user.is_blocked ? 'Engeli Kaldır' : 'Engelle';
+            }
         }
 
-        await Promise.all([loadUserPosts(), loadUserComments()]);
+        await Promise.all([loadOverview(), loadUserPosts(), loadUserComments()]);
     } catch {
         document.getElementById('profileUsername').textContent = 'Kullanıcı Bulunamadı';
     }
 }
 
 function bindProfileHandlers() {
-    attachPostListHandlers(document.getElementById('userPostsContainer'));
-    attachPostListHandlers(document.getElementById('savedPostsContainer'));
+    [
+        'userOverviewContainer',
+        'userPostsContainer',
+        'savedPostsContainer',
+        'upvotedPostsContainer',
+        'downvotedPostsContainer',
+        'hiddenPostsContainer'
+    ].forEach((id) => {
+        attachPostListHandlers(document.getElementById(id), {
+            onChanged: () => loadOwnerCollection('/users/me/hidden', 'hiddenPostsContainer', 'Gizlediğiniz gönderi yok.')
+        });
+    });
 
     document.getElementById('dmProfileUserBtn')?.addEventListener('click', () => {
         if (loadedUser) openDmModal(loadedUser.id, loadedUser.username);
+    });
+
+    document.getElementById('followUserBtn')?.addEventListener('click', async (e) => {
+        if (!requireAuthOrRedirect() || !loadedUser) return;
+        const btn = e.currentTarget;
+        if (btn.dataset.busy === '1') return;
+        const followersEl = document.getElementById('profileFollowers');
+        const wasFollowing = btn.classList.contains('btn-soft');
+        const prevFollowers = Number(followersEl?.textContent || 0);
+        const optimisticFollowing = !wasFollowing;
+
+        btn.dataset.busy = '1';
+        btn.textContent = optimisticFollowing ? 'Takip Ediliyor' : 'Takip Et';
+        btn.className = `btn rounded-pill px-4 fw-semibold ${optimisticFollowing ? 'btn-soft' : 'btn-primary'}`;
+        if (followersEl) followersEl.textContent = String(Math.max(0, prevFollowers + (optimisticFollowing ? 1 : -1)));
+
+        try {
+            const res = await apiFetch(`/users/profile/${encodeURIComponent(loadedUser.username)}/follow`, { method: 'POST' });
+            btn.textContent = res.following ? 'Takip Ediliyor' : 'Takip Et';
+            btn.className = `btn rounded-pill px-4 fw-semibold ${res.following ? 'btn-soft' : 'btn-primary'}`;
+            if (followersEl) followersEl.textContent = String(res.follower_count);
+            showToast(res.following ? 'Kullanıcı takip edildi.' : 'Takipten çıkıldı.', 'success');
+        } catch (err) {
+            btn.textContent = wasFollowing ? 'Takip Ediliyor' : 'Takip Et';
+            btn.className = `btn rounded-pill px-4 fw-semibold ${wasFollowing ? 'btn-soft' : 'btn-primary'}`;
+            if (followersEl) followersEl.textContent = String(prevFollowers);
+            showToast(err.message || 'İşlem başarısız.', 'danger');
+        } finally {
+            delete btn.dataset.busy;
+        }
+    });
+
+    document.getElementById('blockUserBtn')?.addEventListener('click', async (e) => {
+        if (!requireAuthOrRedirect() || !loadedUser) return;
+        const btn = e.currentTarget;
+        try {
+            const res = await apiFetch(`/users/profile/${encodeURIComponent(loadedUser.username)}/block`, { method: 'POST' });
+            btn.textContent = res.blocked ? 'Engeli Kaldır' : 'Engelle';
+            showToast(res.blocked ? 'Kullanıcı engellendi.' : 'Kullanıcı engeli kaldırıldı.', 'success');
+            if (res.blocked) {
+                const fBtn = document.getElementById('followUserBtn');
+                if (fBtn) {
+                    fBtn.textContent = 'Takip Et';
+                    fBtn.className = 'btn btn-primary rounded-pill px-4 fw-semibold';
+                }
+            }
+        } catch (err) {
+            showToast(err.message || 'İşlem başarısız.', 'danger');
+        }
     });
 
     ['avatarHair', 'avatarMouth', 'avatarGlasses'].forEach((id) => {
@@ -186,6 +294,68 @@ function bindProfileHandlers() {
             showToast('Şifreniz başarıyla güncellendi.', 'success');
         } catch (err) {
             showToast(err.message || 'Şifre güncellenemedi.', 'danger');
+        }
+    });
+
+    document.getElementById('openAccountPrefsTabBtn')?.addEventListener('click', async () => {
+        try {
+            const prefs = await apiFetch('/auth/me/notif-prefs');
+            document.querySelectorAll('[data-notif-pref]').forEach((cb) => {
+                const key = cb.dataset.notifPref;
+                cb.checked = prefs[key] !== false;
+            });
+        } catch {
+            // keep default checked state
+        }
+    });
+
+    document.getElementById('notifPrefsForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = {};
+        document.querySelectorAll('[data-notif-pref]').forEach((cb) => {
+            body[cb.dataset.notifPref] = Boolean(cb.checked);
+        });
+        try {
+            await apiFetch('/auth/me/notif-prefs', { method: 'PUT', body });
+            showToast('Bildirim tercihleri kaydedildi.', 'success');
+        } catch (err) {
+            showToast(err.message || 'Tercihler kaydedilemedi.', 'danger');
+        }
+    });
+
+    document.getElementById('exportDataBtn')?.addEventListener('click', async () => {
+        try {
+            const data = await apiFetch('/users/me/export');
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `needit-export-${data.profile?.username || 'user'}.json`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            showToast('Verileriniz indirildi.', 'success');
+        } catch (err) {
+            showToast(err.message || 'Dışa aktarma başarısız.', 'danger');
+        }
+    });
+
+    document.getElementById('deleteAccountForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const password = document.getElementById('deleteAccountPassword').value;
+        const confirmed = await confirmDialog({
+            title: 'Hesabı Kalıcı Sil',
+            message: 'Hesabınız, gönderileriniz ve yorumlarınız kalıcı olarak silinecek. Devam etmek istiyor musunuz?',
+            confirmLabel: 'Evet, Hesabı Sil',
+            variant: 'danger'
+        });
+        if (!confirmed) return;
+        try {
+            await apiFetch('/auth/me', { method: 'DELETE', body: { password } });
+            await logout();
+        } catch (err) {
+            showToast(err.message || 'Hesap silinemedi.', 'danger');
         }
     });
 

@@ -82,6 +82,15 @@ export function formatRelativeTime(dateInput) {
     return date.toLocaleDateString('tr-TR');
 }
 
+export function renderIcon(iconClass, extraClass = '') {
+    const clean = typeof iconClass === 'string' && /^bi-[a-z0-9-]+$/i.test(iconClass.trim())
+        ? iconClass.trim()
+        : 'bi-trophy-fill';
+    const extra = extraClass ? ` ${escapeHtml(extraClass)}` : '';
+    return `<i class="bi ${clean}${extra}" aria-hidden="true"></i>`;
+}
+
+
 export function formatFullDate(dateInput) {
     return new Date(dateInput).toLocaleString('tr-TR');
 }

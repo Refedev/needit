@@ -51,13 +51,21 @@ describe('Needit Security Tests', () => {
         assert.equal(getRes.body.content.includes('https://example.com'), true);
     });
 
-    it('blocks negative/zero award cost manipulation and enforces server catalog price', async () => {
-        // Newly registered users start with 0 karma
+    it('blocks negative/zero award cost manipulation and enforces server catalog price using coins', async () => {
+        // Fresh user Charlie starts with 0 karma and 0 coins; Alice earned 25 coins from İlk Gönderi (still < 50)
+        const charlieMe = await request(app)
+            .get('/api/auth/me')
+            .set('Authorization', `Bearer ${charlie.token}`);
+        assert.equal(charlieMe.status, 200);
+        assert.equal(charlieMe.body.karma, 0);
+        assert.equal(charlieMe.body.coins, 0);
+
         const meBefore = await request(app)
             .get('/api/auth/me')
             .set('Authorization', `Bearer ${alice.token}`);
         assert.equal(meBefore.status, 200);
         assert.equal(meBefore.body.karma, 0);
+        assert.equal(meBefore.body.coins, 25);
 
         const insufficientRes = await request(app)
             .post(`/api/posts/${bobPostId}/award`)
@@ -71,14 +79,14 @@ describe('Needit Security Tests', () => {
             .send({ awardType: 'FakeAward', cost: -999999 });
         assert.equal(badAward.status, 400);
 
-        // Grant Alice 200 karma; even if client sends cost: -999999, server MUST deduct 50 karma!
-        await pool.query('UPDATE users SET karma = 200 WHERE id = $1', [alice.user.id]);
+        // Grant Alice 200 coins; even if client sends cost: -999999, server MUST deduct 50 coins and NEVER touch karma!
+        await pool.query('UPDATE users SET coins = 200 WHERE id = $1', [alice.user.id]);
         const res = await request(app)
             .post(`/api/posts/${bobPostId}/award`)
             .set('Authorization', `Bearer ${alice.token}`)
             .send({ awardType: 'Gümüş', cost: -999999, useInventory: false });
         assert.equal(res.status, 200);
-        assert.equal(res.body.remainingKarma, 150);
+        assert.equal(res.body.remainingCoins, 150);
 
         // Self-award must be rejected
         const selfRes = await request(app)
@@ -221,5 +229,14 @@ describe('Needit Security Tests', () => {
             .delete(`/api/posts/${bobPostId}`)
             .set('Authorization', `Bearer ${alice.token}`);
         assert.equal(delOther.status, 403);
+    });
+
+    it('configures trust proxy safely for X-Forwarded-For behind reverse proxies', async () => {
+        assert.equal(app.get('trust proxy'), 1);
+        const res = await request(app)
+            .get('/api/health')
+            .set('X-Forwarded-For', '203.0.113.42');
+        assert.equal(res.status, 200);
+        assert.equal(res.body.status, 'ok');
     });
 });

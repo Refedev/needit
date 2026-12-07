@@ -4,11 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Needit - Gönderi Detayı</title>
-    <script src="js/theme-init.js"></script>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#3b76f6">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
     <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
 
@@ -17,10 +21,26 @@
 <div class="container mt-3 mt-md-4 pb-5">
     <div class="row justify-content-center">
         <div class="col-12 col-lg-8">
-            <a href="index.html" class="text-decoration-none text-muted small mb-3 d-inline-flex align-items-center gap-1"><i class="bi bi-arrow-left"></i> Ana Sayfaya Dön</a>
+            <a href="/" class="text-decoration-none text-muted small mb-3 d-inline-flex align-items-center gap-1"><i class="bi bi-arrow-left"></i> Ana Sayfaya Dön</a>
 
             <div id="singlePostContainer">
-                <div class="text-center p-5"><div class="spinner-border text-primary"></div></div>
+                <div class="skeleton-card mb-4" aria-hidden="true">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="skeleton-circle"></div>
+                        <div class="flex-grow-1">
+                            <div class="skeleton-line w-25 mb-2"></div>
+                            <div class="skeleton-line w-25" style="height:9px;opacity:0.7;"></div>
+                        </div>
+                    </div>
+                    <div class="skeleton-line skeleton-line-lg w-75 mb-3"></div>
+                    <div class="skeleton-line w-100 mb-2"></div>
+                    <div class="skeleton-line w-75 mb-3"></div>
+                    <div class="skeleton-media mb-3" style="height:260px;"></div>
+                    <div class="d-flex gap-2">
+                        <div class="skeleton-line" style="width:100px;height:32px;border-radius:999px;"></div>
+                        <div class="skeleton-line" style="width:92px;height:32px;border-radius:999px;"></div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -35,7 +55,10 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
             </div>
             <div class="modal-body text-center">
-                <p class="text-muted small">Bu gönderiye ödül vererek yazarını destekleyin!</p>
+                <div class="d-flex justify-content-center align-items-center gap-2 mb-2">
+                    <span class="coin-pill"><i class="bi bi-coin" aria-hidden="true"></i> <span id="modalCoinBalance">0</span> Coin</span>
+                </div>
+                <p class="text-muted small">Ödüller Coin ile gönderilir, karmanız harcanmaz.</p>
 
                 <div class="row g-2 mb-3" id="awardCatalogRow"></div>
 
@@ -56,6 +79,6 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script type="module" src="js/pages/post.js"></script>
+<script type="module" src="/js/pages/post.js"></script>
 </body>
 </html>

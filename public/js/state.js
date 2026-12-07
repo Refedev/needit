@@ -36,6 +36,7 @@ export async function refreshCurrentUser() {
             id: currentUser.id,
             username: currentUser.username,
             karma: currentUser.karma,
+            coins: currentUser.coins,
             avatar_url: currentUser.avatar_url
         }));
     } catch {
@@ -53,7 +54,7 @@ export function initAuth({ requireAuth = false } = {}) {
     return authPromise.then((user) => {
         if (requireAuth && !user) {
             const next = encodeURIComponent(window.location.pathname + window.location.search);
-            window.location.href = `login.html?next=${next}`;
+            window.location.href = `/login?next=${next}`;
             return null;
         }
         return user;
@@ -63,13 +64,18 @@ export function initAuth({ requireAuth = false } = {}) {
 export function requireAuthOrRedirect() {
     if (currentUser) return true;
     const next = encodeURIComponent(window.location.pathname + window.location.search);
-    window.location.href = `login.html?next=${next}`;
+    window.location.href = `/login?next=${next}`;
     return false;
 }
 
-export function logout() {
+export async function logout() {
+    try {
+        await apiFetch('/auth/logout', { method: 'POST', auth: false });
+    } catch {
+        // ignore network failures during logout
+    }
     clearSession();
     currentUser = null;
     notify();
-    window.location.href = 'login.html';
+    window.location.href = '/login';
 }

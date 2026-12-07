@@ -5,8 +5,12 @@ const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { validate, idParamSchema } = require('../middleware/validate');
 const { upload, uploadBufferToCloudinary, deleteMediaList } = require('../config/cloudinary');
 const { AWARD_CATALOG, EXCLUSIVE_AWARDS, POPULAR_AUTHOR_KARMA_THRESHOLD, grantExclusiveAward } = require('../config/awards');
-const { sanitizeRichText, isEmptyRichText, validateHttpUrl, parseMediaList } = require('../utils/sanitize');
+const { sanitizeRichText, isEmptyRichText, validateHttpUrl } = require('../utils/sanitize');
 const { createNotification } = require('../utils/notifications');
+const { notifyMentions } = require('../utils/mentions');
+const { fetchLinkPreview } = require('../utils/linkPreview');
+const { formatBasePostRow, buildPollSummary, enrichPosts } = require('../utils/postQueries');
+const { logModAction } = require('../utils/modLog');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -14,17 +18,25 @@ const router = express.Router();
 const listPostsQuerySchema = z.object({
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(15),
-    sort: z.enum(['hot', 'new', 'top']).default('hot'),
+    sort: z.enum(['hot', 'new', 'top', 'rising', 'controversial']).default('hot'),
     timeframe: z.enum(['day', 'week', 'month', 'all']).default('all'),
     community: z.string().trim().toLowerCase().max(32).optional(),
+    flair: z.string().trim().max(50).optional(),
+    type: z.enum(['all', 'text', 'image', 'video', 'link', 'poll']).default('all'),
+    customFeed: z.coerce.number().int().positive().optional(),
+    cursor: z.string().trim().max(120).optional(),
     q: z.string().trim().max(120).optional(),
-    feed: z.enum(['all', 'subscribed']).default('all')
+    feed: z.enum(['all', 'subscribed', 'popular']).default('all')
 });
 
 const voteSchema = z.object({
     voteType: z.union([z.literal(1), z.literal(-1)], {
         error: 'Oy değeri yalnızca 1 veya -1 olabilir.'
     })
+});
+
+const pollVoteSchema = z.object({
+    optionId: z.coerce.number().int().positive('Geçersiz anket seçeneği.')
 });
 
 const awardSchema = z.object({
@@ -43,21 +55,34 @@ const reportSchema = z.object({
 const editPostSchema = z.object({
     title: z.string().trim().min(3, 'Başlık en az 3 karakter olmalıdır.').max(300).optional(),
     content: z.string().max(50000).optional(),
-    flair: z.string().trim().max(50).nullable().optional()
+    flair: z.string().trim().max(50).nullable().optional(),
+    is_nsfw: z.boolean().optional(),
+    is_spoiler: z.boolean().optional(),
+    is_oc: z.boolean().optional()
 });
 
-function formatPostRow(row) {
-    return {
-        ...row,
-        score: Number(row.score || 0),
-        comment_count: Number(row.comment_count || 0),
-        award_count: Number(row.award_count || 0),
-        user_vote: row.user_vote !== null && row.user_vote !== undefined ? Number(row.user_vote) : 0,
-        is_saved: Boolean(row.is_saved),
-        is_edited: Boolean(row.is_edited),
-        media: parseMediaList(row.media_url, row.type)
-    };
+const removePostSchema = z.object({
+    restore: z.boolean().optional().default(false),
+    reason: z.string().trim().max(300).optional().default('')
+});
+
+function parseBoolFlag(val) {
+    return val === true || val === 'true' || val === '1' || val === 1;
 }
+
+async function checkPostCommunityMod(db, communityId, userId) {
+    if (!communityId || !userId) return false;
+    const modRes = await db.query(
+        `SELECT role FROM community_members
+         WHERE community_id = $1 AND user_id = $2 AND role IN ('admin', 'moderator')`,
+        [communityId, userId]
+    );
+    return modRes.rows.length > 0;
+}
+
+const linkPreviewBodySchema = z.object({
+    url: z.string().trim().min(1, 'URL gereklidir.').max(2048, 'URL çok uzun.')
+});
 
 router.get('/awards/catalog', (_req, res) => {
     res.json({
@@ -66,8 +91,22 @@ router.get('/awards/catalog', (_req, res) => {
     });
 });
 
+router.post('/link-preview', authenticateToken, validate({ body: linkPreviewBodySchema }), async (req, res, next) => {
+    const validUrl = validateHttpUrl(req.validated.body.url);
+    if (!validUrl) {
+        return next(new AppError(400, 'Geçerli bir http/https bağlantısı girin.'));
+    }
+
+    try {
+        const preview = await fetchLinkPreview(validUrl);
+        res.json({ preview: preview || null });
+    } catch {
+        res.json({ preview: null });
+    }
+});
+
 router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (req, res, next) => {
-    const { page, limit, sort, timeframe, community, q, feed } = req.validated.query;
+    const { page, limit, sort, timeframe, community, flair, type, customFeed, cursor, q, feed } = req.validated.query;
     const userId = req.user ? req.user.id : null;
     const offset = (page - 1) * limit;
 
@@ -75,45 +114,117 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
         if (feed === 'subscribed' && !userId) {
             return res.json({
                 posts: [],
-                pagination: { page, limit, total: 0, totalPages: 0, hasMore: false }
+                pagination: { page, limit, total: 0, totalPages: 0, hasMore: false, nextCursor: null }
             });
         }
 
         const filterParams = [];
-        const conditions = [];
+        const conditions = ['p.is_removed = FALSE'];
 
         if (community) {
             filterParams.push(community);
             conditions.push(`c.name = $${filterParams.length}`);
         }
 
+        if (flair) {
+            filterParams.push(flair);
+            conditions.push(`LOWER(COALESCE(p.flair, '')) = LOWER($${filterParams.length})`);
+        }
+
+        if (type && type !== 'all') {
+            if (type === 'poll') {
+                conditions.push(`(p.type = 'poll' OR EXISTS (SELECT 1 FROM poll_options po WHERE po.post_id = p.id))`);
+            } else {
+                filterParams.push(type);
+                conditions.push(`p.type = $${filterParams.length}`);
+            }
+        }
+
+        if (customFeed) {
+            const feedRes = await pool.query('SELECT id, user_id, is_public FROM custom_feeds WHERE id = $1', [customFeed]);
+            const cf = feedRes.rows[0];
+            if (!cf || (!cf.is_public && cf.user_id !== userId)) {
+                return next(new AppError(404, 'Özel akış bulunamadı.'));
+            }
+            filterParams.push(customFeed);
+            conditions.push(`p.community_id IN (SELECT community_id FROM custom_feed_communities WHERE feed_id = $${filterParams.length})`);
+        }
+
         if (feed === 'subscribed' && userId) {
             filterParams.push(userId);
             conditions.push(`p.community_id IN (SELECT community_id FROM community_members WHERE user_id = $${filterParams.length})`);
+        } else if (feed === 'popular') {
+            conditions.push('p.is_nsfw = FALSE');
+        }
+
+        if (userId) {
+            filterParams.push(userId);
+            const uIdx = filterParams.length;
+            conditions.push(`p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $${uIdx})`);
+            conditions.push(`p.id NOT IN (SELECT post_id FROM hidden_posts WHERE user_id = $${uIdx})`);
+            if (!community && !customFeed) {
+                conditions.push(`(p.community_id IS NULL OR p.community_id NOT IN (SELECT community_id FROM muted_communities WHERE user_id = $${uIdx}))`);
+            }
         }
 
         if (q) {
+            filterParams.push(q);
+            const ftsIdx = filterParams.length;
             filterParams.push(`%${q}%`);
             const idx = filterParams.length;
-            conditions.push(`(p.title ILIKE $${idx} OR p.content ILIKE $${idx} OR u.username ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`);
+            conditions.push(`(to_tsvector('simple', COALESCE(p.title, '') || ' ' || COALESCE(p.content, '')) @@ plainto_tsquery('simple', $${ftsIdx}) OR p.title ILIKE $${idx} OR p.content ILIKE $${idx} OR u.username ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`);
         }
 
-        if (sort === 'top' && timeframe !== 'all') {
+        if ((sort === 'top' || Boolean(q)) && timeframe !== 'all') {
             const intervals = {
                 day: '1 day',
                 week: '7 days',
                 month: '30 days'
             };
             conditions.push(`p.created_at >= NOW() - INTERVAL '${intervals[timeframe]}'`);
+        } else if (sort === 'rising') {
+            conditions.push(`p.created_at >= NOW() - INTERVAL '48 hours'`);
         }
 
-        const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+        let usingCursor = false;
+        if (sort === 'new' && !community && cursor) {
+            try {
+                const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+                const sepIdx = decoded.lastIndexOf('|');
+                if (sepIdx > 0) {
+                    const isoStr = decoded.slice(0, sepIdx);
+                    const cid = Number(decoded.slice(sepIdx + 1));
+                    const dt = new Date(isoStr);
+                    if (!Number.isNaN(dt.getTime()) && Number.isInteger(cid) && cid > 0) {
+                        filterParams.push(dt.toISOString());
+                        const tIdx = filterParams.length;
+                        filterParams.push(cid);
+                        const idIdx = filterParams.length;
+                        conditions.push(`(p.created_at < $${tIdx}::timestamptz OR (p.created_at = $${tIdx}::timestamptz AND p.id < $${idIdx}))`);
+                        usingCursor = true;
+                    }
+                }
+            } catch {
+                // ignore malformed cursor
+            }
+        }
 
-        let orderBySql = 'p.created_at DESC';
+        const whereSql = `WHERE ${conditions.join(' AND ')}`;
+
+        let orderBySql = 'p.created_at DESC, p.id DESC';
         if (sort === 'top') {
             orderBySql = 'score DESC, p.created_at DESC';
         } else if (sort === 'hot') {
-            orderBySql = `((COALESCE(v_agg.score, 0) + 1)::float / POWER(GREATEST(EXTRACT(EPOCH FROM (NOW() - p.created_at)) / 3600.0, 0) + 2, 1.5)) DESC, p.created_at DESC`;
+            // Authentic Reddit Hot formula: log10(max(|score|, 1)) * sign(score) + epoch_seconds / 45000
+            orderBySql = `(SIGN(COALESCE(v_agg.score, 0)) * LOG(10, GREATEST(ABS(COALESCE(v_agg.score, 0)), 1)::numeric)::float + (EXTRACT(EPOCH FROM p.created_at) - 1134028003.0) / 45000.0) DESC, p.created_at DESC`;
+        } else if (sort === 'rising') {
+            orderBySql = `((COALESCE(v_agg.score, 0) + COALESCE(cm_agg.comment_count, 0) * 0.5)::float / POWER(GREATEST(EXTRACT(EPOCH FROM (NOW() - p.created_at)) / 3600.0, 0) + 1.0, 1.2)) DESC, p.created_at DESC`;
+        } else if (sort === 'controversial') {
+            orderBySql = `(CASE WHEN COALESCE(v_agg.upvotes, 0) > 0 AND COALESCE(v_agg.downvotes, 0) > 0 THEN (v_agg.upvotes + v_agg.downvotes)::float * (LEAST(v_agg.upvotes, v_agg.downvotes)::float / GREATEST(v_agg.upvotes, v_agg.downvotes)::float) ELSE 0 END) DESC, (COALESCE(v_agg.upvotes, 0) + COALESCE(v_agg.downvotes, 0)) DESC, p.created_at DESC`;
+        }
+
+        if (community) {
+            orderBySql = `p.is_pinned DESC, ${orderBySql}`;
         }
 
         const countSql = `
@@ -126,10 +237,11 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
         const countRes = await pool.query(countSql, filterParams);
         const total = countRes.rows[0].total;
 
+        const effectiveOffset = usingCursor ? 0 : offset;
         const userIdx = filterParams.length + 1;
         const limitIdx = filterParams.length + 2;
         const offsetIdx = filterParams.length + 3;
-        const listParams = [...filterParams, userId, limit, offset];
+        const listParams = [...filterParams, userId, limit, effectiveOffset];
 
         const listSql = `
             SELECT
@@ -140,9 +252,20 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
                 p.content,
                 p.media_url,
                 p.link_url,
+                p.link_preview,
                 p.flair,
+                cf.bg_color AS flair_bg_color,
+                cf.text_color AS flair_text_color,
                 p.community_id,
                 p.is_edited,
+                p.is_pinned,
+                p.is_locked,
+                p.is_removed,
+                p.is_nsfw,
+                p.is_spoiler,
+                p.is_oc,
+                p.crosspost_of,
+                p.poll_ends_at,
                 p.created_at,
                 p.updated_at,
                 u.username,
@@ -150,22 +273,29 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
                 c.name AS community_name,
                 c.display_name AS community_display_name,
                 c.banner_color AS community_banner_color,
+                c.icon_url AS community_icon_url,
                 COALESCE(v_agg.score, 0)::int AS score,
                 COALESCE(cm_agg.comment_count, 0)::int AS comment_count,
                 COALESCE(pa_agg.award_count, 0)::int AS award_count,
                 COALESCE(my_v.vote_type, 0)::int AS user_vote,
-                CASE WHEN $${userIdx}::int IS NOT NULL AND sp.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_saved
+                CASE WHEN $${userIdx}::int IS NOT NULL AND sp.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_saved,
+                FALSE AS is_hidden
             FROM posts p
             JOIN users u ON p.user_id = u.id
             LEFT JOIN communities c ON p.community_id = c.id
+            LEFT JOIN community_flairs cf ON cf.community_id = p.community_id AND cf.kind = 'post' AND LOWER(cf.label) = LOWER(p.flair)
             LEFT JOIN (
-                SELECT post_id, SUM(vote_type)::int AS score
+                SELECT post_id,
+                       SUM(vote_type)::int AS score,
+                       SUM(CASE WHEN vote_type = 1 THEN 1 ELSE 0 END)::int AS upvotes,
+                       SUM(CASE WHEN vote_type = -1 THEN 1 ELSE 0 END)::int AS downvotes
                 FROM votes
                 GROUP BY post_id
             ) v_agg ON v_agg.post_id = p.id
             LEFT JOIN (
                 SELECT post_id, COUNT(*)::int AS comment_count
                 FROM comments
+                WHERE is_deleted = FALSE
                 GROUP BY post_id
             ) cm_agg ON cm_agg.post_id = p.id
             LEFT JOIN (
@@ -181,7 +311,13 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
         `;
 
         const result = await pool.query(listSql, listParams);
-        const posts = result.rows.map(formatPostRow);
+        const posts = await enrichPosts(pool, result.rows, userId);
+        const hasMore = effectiveOffset + posts.length < total;
+        let nextCursor = null;
+        if (hasMore && sort === 'new' && !community && posts.length > 0) {
+            const last = posts[posts.length - 1];
+            nextCursor = Buffer.from(`${new Date(last.created_at).toISOString()}|${last.id}`).toString('base64url');
+        }
 
         res.json({
             posts,
@@ -190,7 +326,8 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
                 limit,
                 total,
                 totalPages: Math.ceil(total / limit),
-                hasMore: offset + posts.length < total
+                hasMore,
+                nextCursor
             }
         });
     } catch (err) {
@@ -212,16 +349,21 @@ router.get('/:id', optionalAuth, validate({ params: idParamSchema }), async (req
                 c.name AS community_name,
                 c.display_name AS community_display_name,
                 c.banner_color AS community_banner_color,
+                c.icon_url AS community_icon_url,
+                cf.bg_color AS flair_bg_color,
+                cf.text_color AS flair_text_color,
                 COALESCE((SELECT SUM(vote_type)::int FROM votes WHERE post_id = p.id), 0) AS score,
-                COALESCE((SELECT COUNT(*)::int FROM comments WHERE post_id = p.id), 0) AS comment_count,
+                COALESCE((SELECT COUNT(*)::int FROM comments WHERE post_id = p.id AND is_deleted = FALSE), 0) AS comment_count,
                 COALESCE((SELECT vote_type::int FROM votes WHERE post_id = p.id AND user_id = $2), 0) AS user_vote,
                 CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM saved_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_saved,
+                CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM hidden_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_hidden,
                 CASE WHEN $2::int IS NOT NULL AND p.community_id IS NOT NULL AND EXISTS(
                     SELECT 1 FROM community_members WHERE community_id = p.community_id AND user_id = $2 AND role IN ('admin', 'moderator')
                 ) THEN TRUE ELSE FALSE END AS is_moderator
              FROM posts p
              JOIN users u ON p.user_id = u.id
              LEFT JOIN communities c ON p.community_id = c.id
+             LEFT JOIN community_flairs cf ON cf.community_id = p.community_id AND cf.kind = 'post' AND LOWER(cf.label) = LOWER(p.flair)
              WHERE p.id = $1`,
             [postId, userId]
         );
@@ -239,10 +381,19 @@ router.get('/:id', optionalAuth, validate({ params: idParamSchema }), async (req
             [postId]
         );
 
-        const post = formatPostRow(row);
+        const [post] = await enrichPosts(pool, [row], userId);
+        if (post.is_removed && !post.is_moderator && post.user_id !== userId) {
+            post.content = '';
+            post.media_url = null;
+            post.media = [];
+            post.link_url = null;
+            post.link_preview = null;
+        }
+
         post.awards = awardsResult.rows.map((a) => ({
             ...a,
-            icon: AWARD_CATALOG[a.award_type]?.icon || '🏆'
+            icon: AWARD_CATALOG[a.award_type]?.icon || 'bi-trophy-fill',
+            tier: AWARD_CATALOG[a.award_type]?.tier || 'gold'
         }));
         post.award_count = post.awards.reduce((sum, a) => sum + a.count, 0);
 
@@ -270,6 +421,13 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
             if (commCheck.rows.length === 0) {
                 return next(new AppError(404, 'Seçilen topluluk bulunamadı.'));
             }
+            const banCheck = await pool.query(
+                'SELECT id FROM community_bans WHERE community_id = $1 AND user_id = $2',
+                [parsedId, userId]
+            );
+            if (banCheck.rows.length > 0) {
+                return next(new AppError(403, 'Bu topluluktan yasaklandınız.'));
+            }
             communityId = parsedId;
         }
 
@@ -277,17 +435,65 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
             ? req.body.flair.trim().slice(0, 50)
             : null;
 
+        const isNsfw = parseBoolFlag(req.body.is_nsfw);
+        const isSpoiler = parseBoolFlag(req.body.is_spoiler);
+        const isOc = parseBoolFlag(req.body.is_oc);
+
+        let crosspostOf = null;
+        if (req.body.crosspost_of !== undefined && req.body.crosspost_of !== '' && req.body.crosspost_of !== 'null') {
+            const cpId = Number(req.body.crosspost_of);
+            if (!Number.isInteger(cpId) || cpId <= 0) {
+                return next(new AppError(400, 'Geçersiz crosspost kimliği.'));
+            }
+            const cpCheck = await pool.query('SELECT id, is_removed FROM posts WHERE id = $1', [cpId]);
+            if (cpCheck.rows.length === 0 || cpCheck.rows[0].is_removed) {
+                return next(new AppError(404, 'Crosspost yapılacak gönderi bulunamadı.'));
+            }
+            crosspostOf = cpId;
+        }
+
+        let pollOptions = [];
+        if (req.body.poll_options !== undefined && req.body.poll_options !== '') {
+            let rawOpts = req.body.poll_options;
+            if (typeof rawOpts === 'string') {
+                try {
+                    rawOpts = JSON.parse(rawOpts);
+                } catch {
+                    return next(new AppError(400, 'Geçersiz anket seçenekleri formatı.'));
+                }
+            }
+            if (!Array.isArray(rawOpts)) {
+                return next(new AppError(400, 'Anket seçenekleri dizi olmalıdır.'));
+            }
+            pollOptions = rawOpts
+                .map((o) => (typeof o === 'string' ? o.trim().slice(0, 120) : ''))
+                .filter(Boolean);
+            if (pollOptions.length > 0 && (pollOptions.length < 2 || pollOptions.length > 6)) {
+                return next(new AppError(400, 'Anket en az 2, en fazla 6 seçenek içermelidir.'));
+            }
+        }
+
+        const pollDays = Math.min(7, Math.max(1, Number(req.body.poll_duration_days) || 3));
+        const pollEndsAt = pollOptions.length >= 2
+            ? new Date(Date.now() + pollDays * 24 * 60 * 60 * 1000)
+            : null;
+
         let linkUrl = null;
+        let linkPreviewJson = null;
         if (typeof req.body.link_url === 'string' && req.body.link_url.trim()) {
             linkUrl = validateHttpUrl(req.body.link_url);
+            const preview = await fetchLinkPreview(linkUrl);
+            if (preview) {
+                linkPreviewJson = JSON.stringify(preview);
+            }
         }
 
         const sanitizedContent = sanitizeRichText(req.body.content || '');
         const hasText = !isEmptyRichText(sanitizedContent);
         const files = Array.isArray(req.files) ? req.files : [];
 
-        if (!hasText && files.length === 0 && !linkUrl) {
-            return next(new AppError(400, 'Gönderi için metin, medya veya bağlantı eklemelisiniz.'));
+        if (!hasText && files.length === 0 && !linkUrl && pollOptions.length < 2 && !crosspostOf) {
+            return next(new AppError(400, 'Gönderi için metin, medya, bağlantı veya anket eklemelisiniz.'));
         }
 
         const uploadedMedia = [];
@@ -297,7 +503,11 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
         }
 
         let postType = 'text';
-        if (uploadedMedia.length > 0) {
+        if (pollOptions.length >= 2) {
+            postType = 'poll';
+        } else if (crosspostOf) {
+            postType = 'crosspost';
+        } else if (uploadedMedia.length > 0) {
             const hasVideo = uploadedMedia.some((m) => m.type === 'video');
             const hasImage = uploadedMedia.some((m) => m.type === 'image');
             postType = hasVideo && !hasImage ? 'video' : 'image';
@@ -311,18 +521,44 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
         try {
             await client.query('BEGIN');
             const insertRes = await client.query(
-                `INSERT INTO posts (user_id, community_id, type, title, content, media_url, link_url, flair)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                `INSERT INTO posts (
+                    user_id, community_id, type, title, content, media_url, link_url, link_preview,
+                    flair, is_nsfw, is_spoiler, is_oc, crosspost_of, poll_ends_at
+                 )
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
                  RETURNING id`,
-                [userId, communityId, postType, rawTitle, hasText ? sanitizedContent : '', mediaUrlJson, linkUrl, flair]
+                [
+                    userId, communityId, postType, rawTitle, hasText ? sanitizedContent : '',
+                    mediaUrlJson, linkUrl, linkPreviewJson, flair,
+                    isNsfw, isSpoiler, isOc, crosspostOf, pollEndsAt
+                ]
             );
             const postId = insertRes.rows[0].id;
+
+            if (pollOptions.length >= 2) {
+                for (let i = 0; i < pollOptions.length; i += 1) {
+                    await client.query(
+                        'INSERT INTO poll_options (post_id, label, position) VALUES ($1, $2, $3)',
+                        [postId, pollOptions[i], i]
+                    );
+                }
+            }
 
             await client.query(
                 'INSERT INTO votes (post_id, user_id, vote_type) VALUES ($1, $2, 1)',
                 [postId, userId]
             );
             await grantExclusiveAward(client, userId, 'İlk Gönderi');
+
+            const io = req.app.get('io');
+            if (hasText) {
+                await notifyMentions(client, io, {
+                    text: req.body.content || '',
+                    actorId: userId,
+                    actorUsername: req.user.username,
+                    postId
+                });
+            }
 
             await client.query('COMMIT');
             res.status(201).json({ id: postId, message: 'Gönderi paylaşıldı.' });
@@ -340,7 +576,7 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
 router.put('/:id', authenticateToken, validate({ params: idParamSchema, body: editPostSchema }), async (req, res, next) => {
     const postId = req.validated.params.id;
     const userId = req.user.id;
-    const { title, content, flair } = req.validated.body;
+    const { title, content, flair, is_nsfw, is_spoiler, is_oc } = req.validated.body;
 
     try {
         const checkResult = await pool.query('SELECT * FROM posts WHERE id = $1', [postId]);
@@ -355,14 +591,20 @@ router.put('/:id', authenticateToken, validate({ params: idParamSchema, body: ed
         const nextTitle = title !== undefined ? title : post.title;
         const nextContent = content !== undefined ? sanitizeRichText(content) : post.content;
         const nextFlair = flair !== undefined ? (flair || null) : post.flair;
+        const nextNsfw = is_nsfw !== undefined ? is_nsfw : post.is_nsfw;
+        const nextSpoiler = is_spoiler !== undefined ? is_spoiler : post.is_spoiler;
+        const nextOc = is_oc !== undefined ? is_oc : post.is_oc;
 
-        if (isEmptyRichText(nextContent) && !post.media_url && !post.link_url) {
+        if (isEmptyRichText(nextContent) && !post.media_url && !post.link_url && post.type !== 'poll' && !post.crosspost_of) {
             return next(new AppError(400, 'Gönderi içeriği tamamen boş bırakılamaz.'));
         }
 
         await pool.query(
-            'UPDATE posts SET title = $1, content = $2, flair = $3, is_edited = TRUE, updated_at = NOW() WHERE id = $4',
-            [nextTitle, nextContent, nextFlair, postId]
+            `UPDATE posts
+             SET title = $1, content = $2, flair = $3, is_nsfw = $4, is_spoiler = $5, is_oc = $6,
+                 is_edited = TRUE, updated_at = NOW()
+             WHERE id = $7`,
+            [nextTitle, nextContent, nextFlair, nextNsfw, nextSpoiler, nextOc, postId]
         );
 
         res.json({ message: 'Gönderi güncellendi.' });
@@ -382,16 +624,7 @@ router.delete('/:id', authenticateToken, validate({ params: idParamSchema }), as
             return next(new AppError(404, 'Gönderi bulunamadı.'));
         }
 
-        let isAllowed = post.user_id === userId;
-        if (!isAllowed && post.community_id) {
-            const modRes = await pool.query(
-                `SELECT role FROM community_members
-                 WHERE community_id = $1 AND user_id = $2 AND role IN ('admin', 'moderator')`,
-                [post.community_id, userId]
-            );
-            isAllowed = modRes.rows.length > 0;
-        }
-
+        const isAllowed = post.user_id === userId || await checkPostCommunityMod(pool, post.community_id, userId);
         if (!isAllowed) {
             return next(new AppError(403, 'Bu gönderiyi silme yetkiniz yok.'));
         }
@@ -414,9 +647,9 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
     try {
         await client.query('BEGIN');
 
-        const postRes = await client.query('SELECT user_id FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+        const postRes = await client.query('SELECT user_id, is_removed FROM posts WHERE id = $1 FOR UPDATE', [postId]);
         const postOwner = postRes.rows[0];
-        if (!postOwner) {
+        if (!postOwner || postOwner.is_removed) {
             await client.query('ROLLBACK');
             return next(new AppError(404, 'Gönderi bulunamadı.'));
         }
@@ -448,7 +681,11 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
 
         if (karmaChange !== 0 && postOwner.user_id !== userId) {
             const ownerRes = await client.query(
-                'UPDATE users SET karma = karma + $1 WHERE id = $2 RETURNING karma',
+                `UPDATE users
+                 SET post_karma = post_karma + $1,
+                     karma = karma + $1
+                 WHERE id = $2
+                 RETURNING karma`,
                 [karmaChange, postOwner.user_id]
             );
             if (ownerRes.rows[0] && ownerRes.rows[0].karma >= POPULAR_AUTHOR_KARMA_THRESHOLD) {
@@ -474,6 +711,45 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
     }
 });
 
+router.post('/:id/poll/vote', authenticateToken, validate({ params: idParamSchema, body: pollVoteSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const { optionId } = req.validated.body;
+    const userId = req.user.id;
+
+    try {
+        const postRes = await pool.query('SELECT id, type, poll_ends_at, is_removed FROM posts WHERE id = $1', [postId]);
+        const post = postRes.rows[0];
+        if (!post || post.is_removed || post.type !== 'poll') {
+            return next(new AppError(404, 'Anket bulunamadı.'));
+        }
+        if (post.poll_ends_at && new Date(post.poll_ends_at).getTime() <= Date.now()) {
+            return next(new AppError(400, 'Bu anketin süresi dolmuştur.'));
+        }
+
+        const optRes = await pool.query('SELECT id FROM poll_options WHERE id = $1 AND post_id = $2', [optionId, postId]);
+        if (optRes.rows.length === 0) {
+            return next(new AppError(400, 'Seçenek bu ankete ait değil.'));
+        }
+
+        try {
+            await pool.query(
+                'INSERT INTO poll_votes (post_id, option_id, user_id) VALUES ($1, $2, $3)',
+                [postId, optionId, userId]
+            );
+        } catch (err) {
+            if (err && err.code === '23505') {
+                return next(new AppError(409, 'Bu ankette zaten oy kullandınız.'));
+            }
+            throw err;
+        }
+
+        const poll = await buildPollSummary(pool, postId, post.poll_ends_at, userId);
+        res.json({ poll });
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, body: awardSchema }), async (req, res, next) => {
     const postId = req.validated.params.id;
     const senderId = req.user.id;
@@ -488,9 +764,9 @@ router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, b
     try {
         await client.query('BEGIN');
 
-        const postResult = await client.query('SELECT user_id, title FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+        const postResult = await client.query('SELECT user_id, title, is_removed FROM posts WHERE id = $1 FOR UPDATE', [postId]);
         const post = postResult.rows[0];
-        if (!post) {
+        if (!post || post.is_removed) {
             throw new AppError(404, 'Gönderi bulunamadı.');
         }
 
@@ -498,7 +774,7 @@ router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, b
             throw new AppError(400, 'Kendi gönderinize ödül veremezsiniz.');
         }
 
-        let remainingKarma = null;
+        let remainingCoins = null;
 
         if (useInventory) {
             const checkInv = await client.query(
@@ -513,19 +789,26 @@ router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, b
                 'UPDATE user_inventory SET count = count - 1 WHERE user_id = $1 AND award_type = $2',
                 [senderId, awardType]
             );
-            const kRes = await client.query('SELECT karma FROM users WHERE id = $1', [senderId]);
-            remainingKarma = kRes.rows[0]?.karma ?? 0;
+            const cRes = await client.query('SELECT coins FROM users WHERE id = $1', [senderId]);
+            remainingCoins = cRes.rows[0]?.coins ?? 0;
         } else {
-            const userResult = await client.query('SELECT karma FROM users WHERE id = $1 FOR UPDATE', [senderId]);
+            const userResult = await client.query('SELECT coins FROM users WHERE id = $1 FOR UPDATE', [senderId]);
             const sender = userResult.rows[0];
-            if (!sender || sender.karma < catalogItem.cost) {
-                throw new AppError(400, 'Yetersiz Karma.');
+            if (!sender || sender.coins < catalogItem.cost) {
+                throw new AppError(400, 'Yetersiz Coin.');
             }
             const upd = await client.query(
-                'UPDATE users SET karma = karma - $1 WHERE id = $2 RETURNING karma',
+                'UPDATE users SET coins = coins - $1 WHERE id = $2 RETURNING coins',
                 [catalogItem.cost, senderId]
             );
-            remainingKarma = upd.rows[0].karma;
+            remainingCoins = upd.rows[0].coins;
+
+            if (catalogItem.recipientCoins > 0) {
+                await client.query(
+                    'UPDATE users SET coins = coins + $1 WHERE id = $2',
+                    [catalogItem.recipientCoins, post.user_id]
+                );
+            }
         }
 
         await client.query(
@@ -547,7 +830,7 @@ router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, b
             actorId: senderId,
             type: 'award',
             postId,
-            message: `${req.user.username} gönderine ${catalogItem.icon} ${awardType} ödülü verdi!`
+            message: `${req.user.username} gönderine ${awardType} ödülü verdi!`
         });
 
         const awardsRes = await client.query(
@@ -561,10 +844,11 @@ router.post('/:id/award', authenticateToken, validate({ params: idParamSchema, b
         await client.query('COMMIT');
         res.json({
             message: 'Ödül başarıyla gönderildi.',
-            remainingKarma,
+            remainingCoins,
             awards: awardsRes.rows.map((a) => ({
                 ...a,
-                icon: AWARD_CATALOG[a.award_type]?.icon || '🏆'
+                icon: AWARD_CATALOG[a.award_type]?.icon || 'bi-trophy-fill',
+                tier: AWARD_CATALOG[a.award_type]?.tier || 'gold'
             }))
         });
     } catch (err) {
@@ -600,6 +884,154 @@ router.post('/:id/save', authenticateToken, validate({ params: idParamSchema }),
         }
 
         res.json({ saved });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/:id/hide', authenticateToken, validate({ params: idParamSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const userId = req.user.id;
+
+    try {
+        const postRes = await pool.query('SELECT id FROM posts WHERE id = $1', [postId]);
+        if (postRes.rows.length === 0) {
+            return next(new AppError(404, 'Gönderi bulunamadı.'));
+        }
+
+        const existing = await pool.query(
+            'SELECT id FROM hidden_posts WHERE user_id = $1 AND post_id = $2',
+            [userId, postId]
+        );
+
+        let hidden;
+        if (existing.rows.length > 0) {
+            await pool.query('DELETE FROM hidden_posts WHERE id = $1', [existing.rows[0].id]);
+            hidden = false;
+        } else {
+            await pool.query('INSERT INTO hidden_posts (user_id, post_id) VALUES ($1, $2)', [userId, postId]);
+            hidden = true;
+        }
+        res.json({ hidden });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/:id/pin', authenticateToken, validate({ params: idParamSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+        const postRes = await client.query('SELECT id, community_id, is_pinned FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+        const post = postRes.rows[0];
+        if (!post) throw new AppError(404, 'Gönderi bulunamadı.');
+        if (!post.community_id) throw new AppError(400, 'Yalnızca topluluk gönderileri sabitlenebilir.');
+
+        const isMod = await checkPostCommunityMod(client, post.community_id, req.user.id);
+        if (!isMod) throw new AppError(403, 'Bu işlem için moderatör yetkisi gereklidir.');
+
+        const nextPinned = !post.is_pinned;
+        if (nextPinned) {
+            const pinnedRes = await client.query(
+                `SELECT id FROM posts WHERE community_id = $1 AND is_pinned = TRUE ORDER BY created_at ASC`,
+                [post.community_id]
+            );
+            if (pinnedRes.rows.length >= 2) {
+                await client.query('UPDATE posts SET is_pinned = FALSE WHERE id = $1', [pinnedRes.rows[0].id]);
+            }
+        }
+
+        await client.query('UPDATE posts SET is_pinned = $1 WHERE id = $2', [nextPinned, postId]);
+        await client.query('COMMIT');
+        await logModAction(client, {
+            communityId: post.community_id,
+            moderatorId: req.user.id,
+            action: nextPinned ? 'pin_post' : 'unpin_post',
+            targetType: 'post',
+            targetId: postId,
+            details: `Gönderi #${postId}`
+        });
+        res.json({ is_pinned: nextPinned });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        next(err);
+    } finally {
+        client.release();
+    }
+});
+
+router.post('/:id/lock', authenticateToken, validate({ params: idParamSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    try {
+        const postRes = await pool.query('SELECT id, community_id, is_locked FROM posts WHERE id = $1', [postId]);
+        const post = postRes.rows[0];
+        if (!post) return next(new AppError(404, 'Gönderi bulunamadı.'));
+
+        const isMod = await checkPostCommunityMod(pool, post.community_id, req.user.id);
+        if (!isMod) return next(new AppError(403, 'Bu işlem için moderatör yetkisi gereklidir.'));
+
+        const nextLocked = !post.is_locked;
+        await pool.query('UPDATE posts SET is_locked = $1 WHERE id = $2', [nextLocked, postId]);
+        if (post.community_id) {
+            await logModAction(pool, {
+                communityId: post.community_id,
+                moderatorId: req.user.id,
+                action: nextLocked ? 'lock_post' : 'unlock_post',
+                targetType: 'post',
+                targetId: postId,
+                details: `Gönderi #${postId}`
+            });
+        }
+        res.json({ is_locked: nextLocked });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/:id/remove', authenticateToken, validate({ params: idParamSchema, body: removePostSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const { restore, reason } = req.validated.body;
+
+    try {
+        const postRes = await pool.query('SELECT id, community_id FROM posts WHERE id = $1', [postId]);
+        const post = postRes.rows[0];
+        if (!post) return next(new AppError(404, 'Gönderi bulunamadı.'));
+
+        const isMod = await checkPostCommunityMod(pool, post.community_id, req.user.id);
+        if (!isMod) return next(new AppError(403, 'Bu işlem için moderatör yetkisi gereklidir.'));
+
+        if (restore) {
+            await pool.query('UPDATE posts SET is_removed = FALSE, removed_reason = NULL WHERE id = $1', [postId]);
+            if (post.community_id) {
+                await logModAction(pool, {
+                    communityId: post.community_id,
+                    moderatorId: req.user.id,
+                    action: 'restore_post',
+                    targetType: 'post',
+                    targetId: postId,
+                    details: `Gönderi #${postId}`
+                });
+            }
+            return res.json({ is_removed: false });
+        }
+
+        await pool.query(
+            'UPDATE posts SET is_removed = TRUE, is_pinned = FALSE, removed_reason = $1 WHERE id = $2',
+            [reason || 'Moderatör tarafından kaldırıldı.', postId]
+        );
+        if (post.community_id) {
+            await logModAction(pool, {
+                communityId: post.community_id,
+                moderatorId: req.user.id,
+                action: 'remove_post',
+                targetType: 'post',
+                targetId: postId,
+                details: reason || `Gönderi #${postId}`
+            });
+        }
+        res.json({ is_removed: true });
     } catch (err) {
         next(err);
     }

@@ -1,0 +1,17 @@
+{
+  "name": "Needit",
+  "short_name": "Needit",
+  "description": "Topluluklara katıl, paylaş, tartış ve keşfet.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080b12",
+  "theme_color": "#3b76f6",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

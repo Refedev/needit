@@ -7,6 +7,19 @@ const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://postgres:postgres
 const DEV_IN_MEMORY_DB = process.env.DEV_IN_MEMORY_DB === 'true' || NODE_ENV === 'test';
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
 
+function resolveTrustProxy() {
+    const raw = process.env.TRUST_PROXY;
+    if (raw === undefined || raw.trim() === '') return 1;
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'false' || normalized === '0') return false;
+    if (normalized === 'true') return 1;
+    const asNumber = Number(normalized);
+    if (Number.isInteger(asNumber) && asNumber >= 1) return asNumber;
+    return raw.trim();
+}
+
+const TRUST_PROXY = resolveTrustProxy();
+
 function resolveJwtSecret() {
     const raw = process.env.JWT_SECRET;
     if (NODE_ENV === 'production') {
@@ -35,12 +48,18 @@ const CLOUDINARY_CONFIGURED = Boolean(
     process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloud_name'
 );
 
+const TURNSTILE_SITE_KEY = (process.env.TURNSTILE_SITE_KEY || '').trim();
+const TURNSTILE_SECRET_KEY = (process.env.TURNSTILE_SECRET_KEY || '').trim();
+
 module.exports = {
     PORT,
     NODE_ENV,
     DATABASE_URL,
     CORS_ORIGIN,
+    TRUST_PROXY,
     DEV_IN_MEMORY_DB,
     JWT_SECRET,
-    CLOUDINARY_CONFIGURED
+    CLOUDINARY_CONFIGURED,
+    TURNSTILE_SITE_KEY,
+    TURNSTILE_SECRET_KEY
 };

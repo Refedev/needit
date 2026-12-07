@@ -5,7 +5,7 @@ const path = require('node:path');
 const { request, setupSuite, teardownSuite } = require('./helpers');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const HTML_PAGES = ['index.html', 'login.html', 'create.html', 'post.html', 'profile.html', 'community.html'];
+const HTML_PAGES = ['index.html', 'login.html', 'create.html', 'post.html', 'profile.html', 'community.html', 'search.html', '404.html', 'offline.html'];
 
 function walkJsFiles(dir) {
     let files = [];
@@ -79,16 +79,36 @@ describe('Needit Frontend Assets, CSP & Module Integrity Tests', () => {
             // Ensure no inline onclick= / onerror= / onload= handlers
             assert.equal(/\son[a-z]+\s*=/i.test(html), false, `Inline event handler found in ${page}`);
 
-            // Verify every local script src resolves 200
+            // Verify every local script src uses root-relative / and resolves 200
             for (const match of scriptTags) {
                 const srcMatch = match[1].match(/\bsrc=["']([^"']+)["']/i);
                 if (!srcMatch) continue;
                 const src = srcMatch[1];
                 if (/^https?:\/\//i.test(src)) continue;
-                const assetPath = src.startsWith('/') ? src : `/${src}`;
-                const assetRes = await request(baseUrl).get(assetPath);
-                assert.equal(assetRes.status, 200, `Asset ${assetPath} referenced in ${page} returned ${assetRes.status}`);
+                assert.ok(src.startsWith('/'), `Local script src "${src}" in ${page} must be root-relative (start with /)`);
+                const assetRes = await request(baseUrl).get(src);
+                assert.equal(assetRes.status, 200, `Asset ${src} referenced in ${page} returned ${assetRes.status}`);
             }
+
+            // Verify every local stylesheet href uses root-relative /
+            const linkTags = [...html.matchAll(/<link\b([^>]*)>/gi)];
+            for (const match of linkTags) {
+                const hrefMatch = match[1].match(/\bhref=["']([^"']+)["']/i);
+                if (!hrefMatch) continue;
+                const href = hrefMatch[1];
+                if (/^https?:\/\//i.test(href)) continue;
+                assert.ok(href.startsWith('/'), `Local link href "${href}" in ${page} must be root-relative`);
+                const assetRes = await request(baseUrl).get(href);
+                assert.equal(assetRes.status, 200, `Stylesheet ${href} referenced in ${page} returned ${assetRes.status}`);
+            }
+        }
+    });
+
+    it('serves pretty URLs with dynamic OpenGraph meta tags', async () => {
+        for (const p of ['/', '/n/teknoloji', '/search', '/submit', '/login']) {
+            const res = await request(baseUrl).get(p);
+            assert.equal(res.status, 200, `Pretty route ${p} should return 200`);
+            assert.match(res.text, /<meta property="og:title"/i, `${p} missing og:title`);
         }
     });
 
@@ -103,6 +123,40 @@ describe('Needit Frontend Assets, CSP & Module Integrity Tests', () => {
                 const target = path.resolve(path.dirname(file), m[1]);
                 assert.ok(fs.existsSync(target), `Missing import "${m[1]}" in ${path.relative(PUBLIC_DIR, file)}`);
             }
+        }
+    });
+
+    it('contains zero Unicode emojis across backend and frontend code (uses Bootstrap Icons)', () => {
+        const ROOT = path.join(__dirname, '..');
+        const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+        const filesToScan = [
+            ...HTML_PAGES.map((p) => path.join(PUBLIC_DIR, p)),
+            path.join(PUBLIC_DIR, 'css', 'style.css'),
+            ...walkJsFiles(path.join(PUBLIC_DIR, 'js')),
+            ...walkJsFiles(path.join(ROOT, 'config')),
+            ...walkJsFiles(path.join(ROOT, 'routes'))
+        ];
+
+        for (const file of filesToScan) {
+            const content = fs.readFileSync(file, 'utf8');
+            const match = content.match(emojiRe);
+            assert.equal(
+                Boolean(match),
+                false,
+                `Unexpected Unicode emoji "${match?.[0]}" in ${path.relative(ROOT, file)}`
+            );
+        }
+    });
+
+    it('uses custom theme-aware confirmDialog instead of window.confirm across public/js', () => {
+        const jsFiles = walkJsFiles(path.join(PUBLIC_DIR, 'js'));
+        for (const file of jsFiles) {
+            const content = fs.readFileSync(file, 'utf8');
+            assert.equal(
+                /window\.confirm\s*\(/i.test(content),
+                false,
+                `Native window.confirm() found in ${path.relative(PUBLIC_DIR, file)}`
+            );
         }
     });
 });

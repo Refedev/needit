@@ -169,14 +169,18 @@ describe('Needit Functional & Reddit Features API Tests', () => {
         assert.equal(repRes.status, 201);
     });
 
-    it('awards a post and allows receiver to regift from inventory', async () => {
-        await pool.query('UPDATE users SET karma = 150 WHERE id = $1', [bob.user.id]);
+    it('awards a post with coins (without spending karma) and allows receiver to regift from inventory', async () => {
+        await pool.query('UPDATE users SET coins = 150 WHERE id = $1', [bob.user.id]);
+        const bobBefore = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${bob.token}`);
         const giveRes = await request(app)
             .post(`/api/posts/${postId}/award`)
             .set('Authorization', `Bearer ${bob.token}`)
             .send({ awardType: 'Altın', useInventory: false });
         assert.equal(giveRes.status, 200);
-        assert.equal(giveRes.body.remainingKarma, 50);
+        assert.equal(giveRes.body.remainingCoins, 50);
+
+        const bobAfter = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${bob.token}`);
+        assert.equal(bobAfter.body.karma, bobBefore.body.karma);
 
         const aliceInv = await request(app)
             .get('/api/auth/inventory')

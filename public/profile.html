@@ -4,11 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Needit - Profil</title>
-    <script src="js/theme-init.js"></script>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#3b76f6">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
 
@@ -27,55 +31,95 @@
                     <h3 class="fw-bold mb-1" id="profileUsername">Yükleniyor...</h3>
                     <p class="text-muted mb-2" id="profileBio"></p>
                     <div class="text-muted small mb-3">
-                        Katılma: <span id="profileJoined"></span> &middot; <span id="profileStats"></span>
+                        <i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Katılma (Cake Day): <span id="profileJoined"></span>
+                        <span id="profileCakeBadge" class="badge rounded-pill bg-danger-subtle text-danger ms-1 d-none"><i class="bi bi-cake2-fill me-1" aria-hidden="true"></i>Cake Day!</span>
+                    </div>
+
+                    <div class="profile-stat-grid mx-auto mb-3" style="max-width: 480px;">
+                        <div class="profile-stat-item">
+                            <span class="profile-stat-value" id="profileStatPosts">0</span>
+                            <span class="profile-stat-label">Gönderi</span>
+                        </div>
+                        <div class="profile-stat-item">
+                            <span class="profile-stat-value" id="profileStatComments">0</span>
+                            <span class="profile-stat-label">Yorum</span>
+                        </div>
+                        <div class="profile-stat-item">
+                            <span class="profile-stat-value" id="profileFollowers">0</span>
+                            <span class="profile-stat-label">Takipçi</span>
+                        </div>
                     </div>
 
                     <div class="d-flex justify-content-center align-items-center flex-wrap gap-2 mb-3">
-                        <span class="karma-pill fs-6 px-3 py-1">
+                        <span class="karma-pill px-3 py-1" title="Gönderi + Yorum Karması">
                             <i class="bi bi-star-fill"></i> <span id="profileKarma">0</span> Karma
+                            <span class="opacity-75 fw-normal ms-1">(<span id="profilePostKarma">0</span> Gönderi / <span id="profileCommentKarma">0</span> Yorum)</span>
+                        </span>
+                        <span id="profileCoinBadge" class="coin-pill px-3 py-1 d-none">
+                            <i class="bi bi-coin" aria-hidden="true"></i> <span id="profileCoins">0</span> Coin
                         </span>
                     </div>
 
                     <div id="profileExclusiveAwards" class="d-flex justify-content-center flex-wrap gap-1 mb-3"></div>
 
-                    <div class="d-flex justify-content-center gap-2">
+                    <div class="d-flex justify-content-center flex-wrap gap-2">
                         <button type="button" id="editProfileBtn" class="btn btn-soft rounded-pill px-4 d-none" data-bs-toggle="modal" data-bs-target="#avatarModal">
                             <i class="bi bi-gear me-1"></i>Profili Düzenle
                         </button>
-                        <button type="button" id="dmProfileUserBtn" class="btn btn-primary rounded-pill px-4 d-none fw-semibold">
+                        <button type="button" id="followUserBtn" class="btn btn-primary rounded-pill px-4 d-none fw-semibold">Takip Et</button>
+                        <button type="button" id="dmProfileUserBtn" class="btn btn-soft rounded-pill px-4 d-none">
                             <i class="bi bi-chat-dots me-1"></i>Mesaj Gönder
                         </button>
+                        <button type="button" id="blockUserBtn" class="btn btn-outline-danger rounded-pill px-3 d-none">Engelle</button>
                     </div>
                 </div>
             </div>
 
-            <ul class="nav nav-pills nav-justified mb-3 profile-tabs" id="profileTabs" role="tablist">
+            <ul class="nav nav-pills mb-3 profile-tabs" id="profileTabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active rounded-pill" id="posts-tab" data-bs-toggle="tab" data-bs-target="#postsPane" type="button" role="tab">Gönderiler</button>
+                    <button class="nav-link active rounded-pill" id="overview-tab" data-bs-toggle="tab" data-bs-target="#overviewPane" type="button" role="tab">Genel Bakış</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link rounded-pill" id="posts-tab" data-bs-toggle="tab" data-bs-target="#postsPane" type="button" role="tab">Gönderiler</button>
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link rounded-pill" id="comments-tab" data-bs-toggle="tab" data-bs-target="#commentsPane" type="button" role="tab">Yorumlar</button>
                 </li>
-                <li class="nav-item d-none" id="savedTabItem" role="presentation">
+                <li class="nav-item d-none owner-only-tab" role="presentation">
                     <button class="nav-link rounded-pill" id="saved-tab" data-bs-toggle="tab" data-bs-target="#savedPane" type="button" role="tab">Kaydedilenler</button>
+                </li>
+                <li class="nav-item d-none owner-only-tab" role="presentation">
+                    <button class="nav-link rounded-pill" id="upvoted-tab" data-bs-toggle="tab" data-bs-target="#upvotedPane" type="button" role="tab">Beğenilenler</button>
+                </li>
+                <li class="nav-item d-none owner-only-tab" role="presentation">
+                    <button class="nav-link rounded-pill" id="downvoted-tab" data-bs-toggle="tab" data-bs-target="#downvotedPane" type="button" role="tab">Beğenilmeyenler</button>
+                </li>
+                <li class="nav-item d-none owner-only-tab" role="presentation">
+                    <button class="nav-link rounded-pill" id="hidden-tab" data-bs-toggle="tab" data-bs-target="#hiddenPane" type="button" role="tab">Gizlenenler</button>
                 </li>
             </ul>
 
             <div class="tab-content" id="profileTabsContent">
-                <div class="tab-pane fade show active" id="postsPane" role="tabpanel">
-                    <div id="userPostsContainer">
-                        <div class="text-center text-muted p-4">Gönderiler yükleniyor...</div>
-                    </div>
+                <div class="tab-pane fade show active" id="overviewPane" role="tabpanel">
+                    <div id="userOverviewContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
+                </div>
+                <div class="tab-pane fade" id="postsPane" role="tabpanel">
+                    <div id="userPostsContainer"><div class="text-center text-muted p-4">Gönderiler yükleniyor...</div></div>
                 </div>
                 <div class="tab-pane fade" id="commentsPane" role="tabpanel">
-                    <div id="userCommentsContainer">
-                        <div class="text-center text-muted p-4">Yorumlar yükleniyor...</div>
-                    </div>
+                    <div id="userCommentsContainer"><div class="text-center text-muted p-4">Yorumlar yükleniyor...</div></div>
                 </div>
                 <div class="tab-pane fade" id="savedPane" role="tabpanel">
-                    <div id="savedPostsContainer">
-                        <div class="text-center text-muted p-4">Kaydedilenler yükleniyor...</div>
-                    </div>
+                    <div id="savedPostsContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
+                </div>
+                <div class="tab-pane fade" id="upvotedPane" role="tabpanel">
+                    <div id="upvotedPostsContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
+                </div>
+                <div class="tab-pane fade" id="downvotedPane" role="tabpanel">
+                    <div id="downvotedPostsContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
+                </div>
+                <div class="tab-pane fade" id="hiddenPane" role="tabpanel">
+                    <div id="hiddenPostsContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
                 </div>
             </div>
         </div>
@@ -93,6 +137,7 @@
             <div class="modal-body">
                 <ul class="nav nav-tabs mb-3" role="tablist">
                     <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#bioSecurityTab" type="button">Bilgiler &amp; Şifre</button></li>
+                    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#accountPrefsTab" type="button" id="openAccountPrefsTabBtn">Bildirim &amp; Veri</button></li>
                     <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#avatarBuilder" type="button">Karakter Oluşturucu</button></li>
                     <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#customUpload" type="button">Fotoğraf Yükle</button></li>
                 </ul>
@@ -116,6 +161,37 @@
                                 </div>
                             </div>
                             <button type="submit" class="btn btn-soft btn-sm rounded-pill px-4">Şifreyi Güncelle</button>
+                        </form>
+                    </div>
+
+                    <div class="tab-pane fade" id="accountPrefsTab">
+                        <form id="notifPrefsForm" class="mb-4">
+                            <h6 class="fw-bold small mb-2">Bildirim Tercihleri</h6>
+                            <div class="row g-2 mb-3 small">
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="comment" checked> Gönderi yorumları</label></div>
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="reply" checked> Yorum yanıtları</label></div>
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="upvote" checked> Beğeni / Oy</label></div>
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="award" checked> Ödüller</label></div>
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="follow" checked> Yeni takipçiler</label></div>
+                                <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="mention" checked> Bahsetmeler (u/)</label></div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4">Tercihleri Kaydet</button>
+                        </form>
+                        <hr>
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                            <div>
+                                <h6 class="fw-bold small mb-0">Verilerini İndir</h6>
+                                <span class="text-muted small">Profil, gönderi ve yorumlarının JSON yedeğini al.</span>
+                            </div>
+                            <button type="button" id="exportDataBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-download me-1"></i>JSON İndir</button>
+                        </div>
+                        <hr>
+                        <form id="deleteAccountForm">
+                            <h6 class="fw-bold small text-danger mb-2">Hesabı Kalıcı Olarak Sil</h6>
+                            <div class="d-flex gap-2">
+                                <input type="password" id="deleteAccountPassword" class="form-control form-control-sm bg-soft" placeholder="Onaylamak için şifreniz" required>
+                                <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 text-nowrap">Hesabı Sil</button>
+                            </div>
                         </form>
                     </div>
 
@@ -168,6 +244,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script type="module" src="js/pages/profile.js"></script>
+<script type="module" src="/js/pages/profile.js"></script>
 </body>
 </html>

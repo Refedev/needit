@@ -5,7 +5,9 @@ const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { validate, idParamSchema } = require('../middleware/validate');
 const { upload, uploadBufferToCloudinary, deleteMediaList } = require('../config/cloudinary');
 const { createNotification } = require('../utils/notifications');
+const { notifyMentions } = require('../utils/mentions');
 const { POPULAR_AUTHOR_KARMA_THRESHOLD, grantExclusiveAward } = require('../config/awards');
+const { emitToPost } = require('../socket');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -15,7 +17,7 @@ const postIdParamSchema = z.object({
 });
 
 const getCommentsQuerySchema = z.object({
-    sort: z.enum(['best', 'new', 'old']).default('best')
+    sort: z.enum(['best', 'new', 'old', 'controversial']).default('best')
 });
 
 const editCommentSchema = z.object({
@@ -41,6 +43,9 @@ router.get('/:postId', optionalAuth, validate({ params: postIdParamSchema, query
         let orderBy = 'score DESC, c.created_at ASC';
         if (sort === 'new') orderBy = 'c.created_at DESC';
         else if (sort === 'old') orderBy = 'c.created_at ASC';
+        else if (sort === 'controversial') {
+            orderBy = `(CASE WHEN COALESCE(cv_agg.upvotes, 0) > 0 AND COALESCE(cv_agg.downvotes, 0) > 0 THEN (cv_agg.upvotes + cv_agg.downvotes)::float * (LEAST(cv_agg.upvotes, cv_agg.downvotes)::float / GREATEST(cv_agg.upvotes, cv_agg.downvotes)::float) ELSE 0 END) DESC, c.created_at ASC`;
+        }
 
         const result = await pool.query(
             `SELECT
@@ -51,31 +56,94 @@ router.get('/:postId', optionalAuth, validate({ params: postIdParamSchema, query
                 c.content,
                 c.media_url,
                 c.is_edited,
+                c.is_deleted,
+                c.deleted_by,
                 c.created_at,
                 c.updated_at,
                 u.username,
                 u.avatar_url,
                 COALESCE(cv_agg.score, 0)::int AS score,
-                COALESCE(my_cv.vote_type, 0)::int AS user_vote
+                COALESCE(my_cv.vote_type, 0)::int AS user_vote,
+                CASE WHEN $2::int IS NOT NULL AND ub.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_blocked_author,
+                p.user_id AS post_author_id,
+                cm.role AS author_role,
+                cm.user_flair AS author_flair
              FROM comments c
              JOIN users u ON c.user_id = u.id
+             JOIN posts p ON p.id = c.post_id
+             LEFT JOIN community_members cm ON cm.community_id = p.community_id AND cm.user_id = c.user_id
              LEFT JOIN (
-                SELECT comment_id, SUM(vote_type)::int AS score
+                SELECT comment_id,
+                       SUM(vote_type)::int AS score,
+                       SUM(CASE WHEN vote_type = 1 THEN 1 ELSE 0 END)::int AS upvotes,
+                       SUM(CASE WHEN vote_type = -1 THEN 1 ELSE 0 END)::int AS downvotes
                 FROM comment_votes
                 GROUP BY comment_id
              ) cv_agg ON cv_agg.comment_id = c.id
              LEFT JOIN comment_votes my_cv ON my_cv.comment_id = c.id AND my_cv.user_id = $2
+             LEFT JOIN user_blocks ub ON ub.blocker_id = $2 AND ub.blocked_id = c.user_id
              WHERE c.post_id = $1
              ORDER BY ${orderBy}`,
             [postId, userId]
         );
 
-        const comments = result.rows.map((row) => ({
-            ...row,
-            score: Number(row.score || 0),
-            user_vote: Number(row.user_vote || 0),
-            is_edited: Boolean(row.is_edited)
-        }));
+        const comments = result.rows.map((row) => {
+            if (row.is_deleted) {
+                return {
+                    id: row.id,
+                    post_id: row.post_id,
+                    user_id: null,
+                    parent_id: row.parent_id,
+                    content: '',
+                    media_url: null,
+                    is_edited: false,
+                    is_deleted: true,
+                    deleted_by: row.deleted_by || 'user',
+                    created_at: row.created_at,
+                    updated_at: row.updated_at,
+                    username: '[silindi]',
+                    avatar_url: null,
+                    score: Number(row.score || 0),
+                    user_vote: 0,
+                    is_op: false,
+                    author_role: null,
+                    author_flair: null
+                };
+            }
+            if (row.is_blocked_author) {
+                return {
+                    id: row.id,
+                    post_id: row.post_id,
+                    user_id: null,
+                    parent_id: row.parent_id,
+                    content: '',
+                    media_url: null,
+                    is_edited: false,
+                    is_deleted: false,
+                    is_blocked_author: true,
+                    created_at: row.created_at,
+                    updated_at: row.updated_at,
+                    username: '[engellenen kullanıcı]',
+                    avatar_url: null,
+                    score: Number(row.score || 0),
+                    user_vote: 0,
+                    is_op: false,
+                    author_role: null,
+                    author_flair: null
+                };
+            }
+            const { post_author_id, author_role, author_flair, ...cleanRow } = row;
+            return {
+                ...cleanRow,
+                score: Number(row.score || 0),
+                user_vote: Number(row.user_vote || 0),
+                is_edited: Boolean(row.is_edited),
+                is_deleted: false,
+                is_op: Boolean(row.user_id && row.user_id === post_author_id),
+                author_role: (author_role === 'admin' || author_role === 'moderator') ? author_role : null,
+                author_flair: author_flair || null
+            };
+        });
 
         res.json(comments);
     } catch (err) {
@@ -106,10 +174,22 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
     }
 
     try {
-        const postRes = await pool.query('SELECT id, user_id FROM posts WHERE id = $1', [postId]);
+        const postRes = await pool.query('SELECT id, user_id, community_id, is_locked, is_removed FROM posts WHERE id = $1', [postId]);
         const post = postRes.rows[0];
-        if (!post) {
+        if (!post || post.is_removed) {
             return next(new AppError(404, 'Gönderi bulunamadı.'));
+        }
+        if (post.is_locked) {
+            return next(new AppError(403, 'Bu gönderide yorumlar kilitlenmiştir.'));
+        }
+        if (post.community_id) {
+            const banRes = await pool.query(
+                'SELECT id FROM community_bans WHERE community_id = $1 AND user_id = $2',
+                [post.community_id, userId]
+            );
+            if (banRes.rows.length > 0) {
+                return next(new AppError(403, 'Bu topluluktan yasaklandınız.'));
+            }
         }
 
         let parentComment = null;
@@ -141,7 +221,9 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
         );
 
         const io = req.app.get('io');
+        const notifiedIds = [];
         if (parentComment && parentComment.user_id !== userId) {
+            notifiedIds.push(parentComment.user_id);
             await createNotification(pool, io, {
                 userId: parentComment.user_id,
                 actorId: userId,
@@ -152,6 +234,7 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
             });
         }
         if (post.user_id !== userId && (!parentComment || parentComment.user_id !== post.user_id)) {
+            notifiedIds.push(post.user_id);
             await createNotification(pool, io, {
                 userId: post.user_id,
                 actorId: userId,
@@ -162,7 +245,26 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
             });
         }
 
+        if (rawContent) {
+            await notifyMentions(pool, io, {
+                text: rawContent,
+                actorId: userId,
+                actorUsername: req.user.username,
+                postId,
+                commentId: created.id,
+                excludeUserIds: notifiedIds
+            });
+        }
+
         const userRes = await pool.query('SELECT username, avatar_url FROM users WHERE id = $1', [userId]);
+        if (io) {
+            emitToPost(io, postId, 'new_comment', {
+                post_id: postId,
+                comment_id: created.id,
+                user_id: userId,
+                username: userRes.rows[0]?.username || req.user.username
+            });
+        }
 
         res.status(201).json({
             ...created,
@@ -170,7 +272,8 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
             avatar_url: userRes.rows[0]?.avatar_url || null,
             score: 1,
             user_vote: 1,
-            is_edited: false
+            is_edited: false,
+            is_deleted: false
         });
     } catch (err) {
         next(err);
@@ -183,10 +286,13 @@ router.put('/:id', authenticateToken, validate({ params: idParamSchema, body: ed
     const { content } = req.validated.body;
 
     try {
-        const checkResult = await pool.query('SELECT user_id FROM comments WHERE id = $1', [commentId]);
+        const checkResult = await pool.query('SELECT user_id, is_deleted FROM comments WHERE id = $1', [commentId]);
         const comment = checkResult.rows[0];
         if (!comment) {
             return next(new AppError(404, 'Yorum bulunamadı.'));
+        }
+        if (comment.is_deleted) {
+            return next(new AppError(400, 'Silinmiş yorum düzenlenemez.'));
         }
         if (comment.user_id !== userId) {
             return next(new AppError(403, 'Bu yorumu düzenleme yetkiniz yok.'));
@@ -208,7 +314,7 @@ router.delete('/:id', authenticateToken, validate({ params: idParamSchema }), as
 
     try {
         const checkResult = await pool.query(
-            `SELECT c.id, c.user_id, c.media_url, p.community_id
+            `SELECT c.id, c.user_id, c.media_url, c.is_deleted, p.community_id
              FROM comments c
              JOIN posts p ON c.post_id = p.id
              WHERE c.id = $1`,
@@ -219,23 +325,33 @@ router.delete('/:id', authenticateToken, validate({ params: idParamSchema }), as
             return next(new AppError(404, 'Yorum bulunamadı.'));
         }
 
-        let isAllowed = comment.user_id === userId;
-        if (!isAllowed && comment.community_id) {
+        const isOwner = comment.user_id === userId;
+        let isMod = false;
+        if (!isOwner && comment.community_id) {
             const modRes = await pool.query(
                 `SELECT role FROM community_members
                  WHERE community_id = $1 AND user_id = $2 AND role IN ('admin', 'moderator')`,
                 [comment.community_id, userId]
             );
-            isAllowed = modRes.rows.length > 0;
+            isMod = modRes.rows.length > 0;
         }
 
-        if (!isAllowed) {
+        if (!isOwner && !isMod) {
             return next(new AppError(403, 'Bu yorumu silme yetkiniz yok.'));
         }
 
-        await pool.query('DELETE FROM comments WHERE id = $1', [commentId]);
-        await deleteMediaList(comment.media_url, 'image');
-        res.json({ message: 'Yorum silindi.' });
+        if (!comment.is_deleted) {
+            const deletedBy = isOwner ? 'user' : 'moderator';
+            await pool.query(
+                `UPDATE comments
+                 SET is_deleted = TRUE, deleted_by = $1, content = '', media_url = NULL, updated_at = NOW()
+                 WHERE id = $2`,
+                [deletedBy, commentId]
+            );
+            await deleteMediaList(comment.media_url, 'image');
+        }
+
+        res.json({ message: 'Yorum silindi.', softDeleted: true });
     } catch (err) {
         next(err);
     }
@@ -250,11 +366,15 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
     try {
         await client.query('BEGIN');
 
-        const commRes = await client.query('SELECT user_id FROM comments WHERE id = $1 FOR UPDATE', [commentId]);
+        const commRes = await client.query('SELECT user_id, is_deleted FROM comments WHERE id = $1 FOR UPDATE', [commentId]);
         const commentOwner = commRes.rows[0];
         if (!commentOwner) {
             await client.query('ROLLBACK');
             return next(new AppError(404, 'Yorum bulunamadı.'));
+        }
+        if (commentOwner.is_deleted) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Silinmiş yoruma oy verilemez.'));
         }
 
         const existingRes = await client.query(
@@ -284,7 +404,11 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
 
         if (karmaChange !== 0 && commentOwner.user_id !== userId) {
             const ownerRes = await client.query(
-                'UPDATE users SET karma = karma + $1 WHERE id = $2 RETURNING karma',
+                `UPDATE users
+                 SET comment_karma = comment_karma + $1,
+                     karma = karma + $1
+                 WHERE id = $2
+                 RETURNING karma`,
                 [karmaChange, commentOwner.user_id]
             );
             if (ownerRes.rows[0] && ownerRes.rows[0].karma >= POPULAR_AUTHOR_KARMA_THRESHOLD) {
@@ -315,8 +439,8 @@ router.post('/:id/report', authenticateToken, validate({ params: idParamSchema, 
     const { reason } = req.validated.body;
 
     try {
-        const commRes = await pool.query('SELECT id FROM comments WHERE id = $1', [commentId]);
-        if (commRes.rows.length === 0) {
+        const commRes = await pool.query('SELECT id, is_deleted FROM comments WHERE id = $1', [commentId]);
+        if (commRes.rows.length === 0 || commRes.rows[0].is_deleted) {
             return next(new AppError(404, 'Yorum bulunamadı.'));
         }
 

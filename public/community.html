@@ -4,60 +4,270 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Needit - Topluluk</title>
-    <script src="js/theme-init.js"></script>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#3b76f6">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
 
 <header id="appNavbar"></header>
 
 <div class="container mt-3 mt-md-4 pb-5" id="communityMain">
-    <div class="row justify-content-center">
-        <div class="col-12 col-lg-8">
-            <a href="index.html" class="text-decoration-none text-muted small mb-2 d-inline-flex align-items-center gap-1"><i class="bi bi-arrow-left"></i> Ana Akışa Dön</a>
+    <a href="/" class="text-decoration-none text-muted small mb-2 d-inline-flex align-items-center gap-1"><i class="bi bi-arrow-left"></i> Ana Akışa Dön</a>
 
-            <div class="card rounded-4 overflow-hidden mb-3">
-                <div id="commBanner" style="height: 92px; background-color: #4a76a8;"></div>
-                <div class="card-body p-3 p-md-4">
-                    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
-                        <div>
-                            <h3 class="fw-bold mb-0" id="commDisplayName">Yükleniyor...</h3>
-                            <div class="text-muted small mb-2" id="commSlug">n/...</div>
-                            <p class="mb-2 text-muted" id="commDesc"></p>
-                            <div class="small text-muted fw-semibold" id="commStats"></div>
+    <!-- Community Banner Header -->
+    <div class="card rounded-4 overflow-hidden mb-3">
+        <div id="commBanner" style="height: 108px; background-color: #4a76a8; background-size: cover; background-position: center;"></div>
+        <div class="card-body px-3 px-md-4 pb-3 pt-0">
+            <div class="d-flex justify-content-between align-items-end flex-wrap gap-3">
+                <div class="d-flex align-items-end gap-3">
+                    <div id="commIconHost"></div>
+                    <div class="pt-2">
+                        <h3 class="fw-bold mb-0" id="commDisplayName">Yükleniyor...</h3>
+                        <div class="d-flex align-items-center flex-wrap gap-2">
+                            <span class="text-muted small" id="commSlug">n/...</span>
+                            <span class="badge rounded-pill bg-soft border text-muted d-inline-flex align-items-center gap-1" style="font-size:0.72rem;">
+                                <span class="online-dot"></span>
+                                <span id="commOnlineCount">0</span> çevrimiçi
+                            </span>
                         </div>
-                        <div class="d-flex gap-2">
-                            <button type="button" id="joinCommunityBtn" class="btn btn-primary rounded-pill px-4 fw-semibold">Katıl</button>
-                            <a id="createInCommBtn" href="create.html" class="btn btn-soft rounded-pill px-3"><i class="bi bi-plus-lg"></i> Paylaş</a>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 pt-2 align-items-center">
+                    <button type="button" id="joinCommunityBtn" class="btn btn-primary rounded-pill px-4 fw-semibold">Katıl</button>
+                    <a id="createInCommBtn" href="/submit" class="btn btn-soft rounded-pill px-3"><i class="bi bi-plus-lg"></i> Paylaş</a>
+                    <button type="button" id="muteCommunityBtn" class="btn btn-soft rounded-pill px-3 d-none"><i class="bi bi-volume-mute"></i> <span>Sessize Al</span></button>
+                    <button type="button" id="openModModalBtn" class="btn btn-outline-primary rounded-pill px-3 d-none"><i class="bi bi-shield-check"></i> Mod Araçları</button>
+                    <a id="commRssLink" href="#" class="icon-pill" title="RSS Akışı" aria-label="RSS Akışı" data-no-hover="true"><i class="bi bi-rss-fill"></i></a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Community Feed -->
+        <main class="col-12 col-lg-8">
+            <ul class="nav nav-tabs mb-3" id="commMainTabs" role="tablist">
+                <li class="nav-item"><button type="button" class="nav-link active" data-comm-tab="posts"><i class="bi bi-collection me-1"></i>Gönderiler</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-comm-tab="wiki"><i class="bi bi-journal-text me-1"></i>Wiki</button></li>
+            </ul>
+
+            <div id="commPostsPane">
+                <div id="commFlairBar" class="d-flex flex-wrap gap-2 mb-3 d-none"></div>
+
+                <div class="card rounded-4 mb-3">
+                    <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div id="sortControls" class="sort-pills" role="group">
+                            <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>
+                            <button type="button" class="sort-pill" data-sort="new"><i class="bi bi-clock"></i>Yeni</button>
+                            <button type="button" class="sort-pill" data-sort="rising"><i class="bi bi-graph-up-arrow"></i>Yükselen</button>
+                            <button type="button" class="sort-pill" data-sort="controversial"><i class="bi bi-lightning"></i>Tartışmalı</button>
+                            <button type="button" class="sort-pill" data-sort="top"><i class="bi bi-trophy"></i>En İyi</button>
                         </div>
+                        <div id="viewModePills" class="view-mode-pills" role="group" aria-label="Görünüm Modu">
+                            <button type="button" class="view-mode-btn active" data-view-mode="card" title="Kart Görünümü" aria-label="Kart Görünümü"><i class="bi bi-view-stacked"></i></button>
+                            <button type="button" class="view-mode-btn" data-view-mode="classic" title="Klasik Görünüm" aria-label="Klasik Görünüm"><i class="bi bi-card-list"></i></button>
+                            <button type="button" class="view-mode-btn" data-view-mode="compact" title="Kompakt Görünüm" aria-label="Kompakt Görünüm"><i class="bi bi-list-ul"></i></button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="communityPostsContainer"></div>
+
+                <div id="communitySentinel" class="py-2"></div>
+                <div class="text-center mt-2">
+                    <button type="button" id="loadMoreBtn" class="btn btn-soft rounded-pill px-4 d-none">Daha Fazla Yükle</button>
+                </div>
+            </div>
+
+            <div id="commWikiPane" class="card rounded-4 d-none">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-3"><i class="bi bi-journal-richtext text-primary me-2"></i>Topluluk Wiki</h5>
+                    <div id="commWikiContent" class="wiki-body text-muted">Bu topluluk için henüz wiki eklenmemiş.</div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Community About Sidebar -->
+        <aside class="col-12 col-lg-4">
+            <div class="card rounded-4 mb-3">
+                <div class="card-body">
+                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Topluluk Hakkında</h6>
+                    <p class="small mb-3" id="commDesc"></p>
+                    <div class="d-flex justify-content-between small mb-2">
+                        <span class="text-muted">Üyeler</span>
+                        <span class="fw-bold" id="commMemberCount">0</span>
+                    </div>
+                    <div class="d-flex justify-content-between small mb-2">
+                        <span class="text-muted">Gönderiler</span>
+                        <span class="fw-bold" id="commPostCount">0</span>
+                    </div>
+                    <div class="d-flex justify-content-between small">
+                        <span class="text-muted">Oluşturulma</span>
+                        <span class="fw-semibold" id="commCreatedAt">-</span>
+                    </div>
+                    <div id="myUserFlairBox" class="mt-3 pt-3 border-top d-none">
+                        <label class="form-label small fw-bold text-muted mb-1" for="myUserFlairInput">Topluluk Flair’ım</label>
+                        <form id="myUserFlairForm" class="d-flex gap-2">
+                            <input type="text" id="myUserFlairInput" class="form-control form-control-sm bg-soft" maxlength="50" placeholder="Örn: Geliştirici">
+                            <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Kaydet</button>
+                        </form>
+                        <div id="myUserFlairPresets" class="d-flex flex-wrap gap-1 mt-2"></div>
                     </div>
                 </div>
             </div>
 
             <div class="card rounded-4 mb-3">
-                <div class="card-body py-2 px-3">
-                    <div id="sortControls" class="sort-pills" role="group">
-                        <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>
-                        <button type="button" class="sort-pill" data-sort="new"><i class="bi bi-clock"></i>Yeni</button>
-                        <button type="button" class="sort-pill" data-sort="top"><i class="bi bi-trophy"></i>En İyi</button>
+                <div class="card-body">
+                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Topluluk Kuralları</h6>
+                    <div id="commRulesList" class="accordion accordion-flush small">
+                        <div class="text-muted">Henüz kural eklenmemiş.</div>
                     </div>
                 </div>
             </div>
 
-            <div id="communityPostsContainer"></div>
-
-            <div class="text-center mt-3">
-                <button type="button" id="loadMoreBtn" class="btn btn-soft rounded-pill px-4 d-none">Daha Fazla Yükle</button>
+            <div class="card rounded-4">
+                <div class="card-body">
+                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Moderatörler</h6>
+                    <div id="commModsList" class="d-flex flex-column gap-2 small"></div>
+                </div>
             </div>
-        </div>
+        </aside>
     </div>
+</div>
+
+<!-- Moderation Modal -->
+<div class="modal fade" id="modToolsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content rounded-4 shadow">
+      <div class="modal-header border-bottom-0 pb-0">
+        <h5 class="modal-title fw-bold"><i class="bi bi-shield-check text-primary me-2"></i>Moderasyon Araçları</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+      </div>
+      <div class="modal-body">
+        <ul class="nav nav-tabs mb-3" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#modReportsTab" type="button">Şikayetler</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#modBansTab" type="button">Yasaklar</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#modFlairsTab" type="button">Flair’lar</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#modWikiTab" type="button">Wiki</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#modLogTab" type="button" id="openModLogTabBtn">Mod Günlüğü</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#modSettingsTab" type="button">Ayarlar</button></li>
+        </ul>
+
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="modReportsTab">
+            <div id="modReportsList"><div class="text-muted small">Yükleniyor...</div></div>
+          </div>
+
+          <div class="tab-pane fade" id="modBansTab">
+            <form id="modBanForm" class="row g-2 mb-3">
+              <div class="col-md-4">
+                <input type="text" id="banUsernameInput" class="form-control form-control-sm bg-soft" placeholder="Kullanıcı adı" required>
+              </div>
+              <div class="col-md-5">
+                <input type="text" id="banReasonInput" class="form-control form-control-sm bg-soft" placeholder="Yasak sebebi (opsiyonel)">
+              </div>
+              <div class="col-md-3">
+                <button type="submit" class="btn btn-sm btn-danger w-100 rounded-pill">Yasakla</button>
+              </div>
+            </form>
+            <div id="modBansList"><div class="text-muted small">Yükleniyor...</div></div>
+          </div>
+
+          <div class="tab-pane fade" id="modFlairsTab">
+            <form id="modAddFlairForm" class="row g-2 align-items-end mb-3">
+              <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Flair Adı</label>
+                <input type="text" id="flairLabelInput" class="form-control form-control-sm bg-soft" maxlength="40" required placeholder="Örn: Rehber">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small fw-semibold mb-1">Tür</label>
+                <select id="flairKindSelect" class="form-select form-select-sm bg-soft">
+                  <option value="post">Gönderi</option>
+                  <option value="user">Kullanıcı</option>
+                </select>
+              </div>
+              <div class="col-4 col-md-2">
+                <label class="form-label small fw-semibold mb-1">Arka Plan</label>
+                <input type="color" id="flairBgInput" class="form-control form-control-color form-control-sm w-100" value="#3b76f6">
+              </div>
+              <div class="col-4 col-md-1">
+                <label class="form-label small fw-semibold mb-1">Yazı</label>
+                <input type="color" id="flairTextInput" class="form-control form-control-color form-control-sm w-100" value="#ffffff">
+              </div>
+              <div class="col-4 col-md-2">
+                <button type="submit" class="btn btn-sm btn-primary w-100 rounded-pill">Ekle</button>
+              </div>
+            </form>
+            <div id="modFlairsList" class="d-flex flex-wrap gap-2"><span class="text-muted small">Henüz flair şablonu yok.</span></div>
+          </div>
+
+          <div class="tab-pane fade" id="modWikiTab">
+            <form id="modWikiForm">
+              <label class="form-label small fw-semibold">Wiki İçeriği (Markdown destekli)</label>
+              <textarea id="modWikiInput" class="form-control bg-soft mb-3" rows="8" maxlength="30000" placeholder="# Hoş Geldiniz&#10;Bu toplulukla ilgili sık sorulan sorular..."></textarea>
+              <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4">Wiki’yi Kaydet</button>
+            </form>
+          </div>
+
+          <div class="tab-pane fade" id="modLogTab">
+            <div id="modLogsList"><div class="text-muted small">Günlük kayıtları yükleniyor...</div></div>
+          </div>
+
+          <div class="tab-pane fade" id="modSettingsTab">
+            <form id="modSettingsForm" class="mb-3">
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Görünen Başlık</label>
+                <input type="text" id="modDisplayName" class="form-control form-control-sm bg-soft" required>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Açıklama</label>
+                <textarea id="modDescription" class="form-control form-control-sm bg-soft" rows="2"></textarea>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small fw-semibold">Tema Rengi</label>
+                <input type="color" id="modColor" class="form-control form-control-color">
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-semibold">Kurallar (Her satır: Kural Başlığı | Açıklama)</label>
+                <textarea id="modRulesText" class="form-control form-control-sm bg-soft" rows="4" placeholder="Saygılı Ol | Hakaret yasaktır.&#10;Spam Yapma | Aynı içeriği tekrarlama."></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4">Ayarları Kaydet</button>
+            </form>
+            <hr>
+            <div class="row g-2 mb-3">
+              <div class="col-md-6">
+                <label class="form-label small fw-semibold">Topluluk İkonu Yükle</label>
+                <input type="file" id="modIconFile" class="form-control form-control-sm bg-soft" accept="image/*">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label small fw-semibold">Banner Görseli Yükle</label>
+                <input type="file" id="modBannerFile" class="form-control form-control-sm bg-soft" accept="image/*">
+              </div>
+            </div>
+            <div id="modTeamSection" class="d-none">
+              <hr>
+              <h6 class="fw-bold small mb-2">Moderatör Ekle (Admin)</h6>
+              <form id="modAddForm" class="d-flex gap-2">
+                <input type="text" id="newModUsername" class="form-control form-control-sm bg-soft" placeholder="Kullanıcı adı" required>
+                <button type="submit" class="btn btn-sm btn-soft rounded-pill px-3">Ekle</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
-<script type="module" src="js/pages/community.js"></script>
+<script type="module" src="/js/pages/community.js"></script>
 </body>
 </html>

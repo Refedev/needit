@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Needit - Arama</title>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#3b76f6">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<header id="appNavbar"></header>
+
+<div class="container mt-3 mt-md-4 pb-5">
+    <div class="row justify-content-center">
+        <div class="col-12 col-lg-8">
+            <div class="card rounded-4 mb-3">
+                <div class="card-body p-3">
+                    <form id="pageSearchForm" class="d-flex gap-2 mb-3">
+                        <input type="search" id="pageSearchInput" class="form-control bg-soft rounded-pill" placeholder="Gönderi, topluluk veya kullanıcı ara...">
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">Ara</button>
+                    </form>
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <ul class="nav nav-pills profile-tabs" id="searchTabs" role="tablist">
+                            <li class="nav-item"><button class="nav-link active rounded-pill" data-search-tab="posts" type="button">Gönderiler</button></li>
+                            <li class="nav-item"><button class="nav-link rounded-pill" data-search-tab="communities" type="button">Topluluklar</button></li>
+                            <li class="nav-item"><button class="nav-link rounded-pill" data-search-tab="users" type="button">Kullanıcılar</button></li>
+                        </ul>
+
+                        <select id="searchSortSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft">
+                            <option value="hot">Popüler</option>
+                            <option value="new">Yeni</option>
+                            <option value="top">En İyi</option>
+                        </select>
+                    </div>
+
+                    <div id="searchFiltersRow" class="row g-2 mt-2">
+                        <div class="col-6 col-md-3">
+                            <select id="searchTypeSelect" class="form-select form-select-sm rounded-pill bg-soft" aria-label="İçerik Türü">
+                                <option value="all">Tüm Türler</option>
+                                <option value="text">Metin</option>
+                                <option value="image">Görsel</option>
+                                <option value="video">Video</option>
+                                <option value="link">Bağlantı</option>
+                                <option value="poll">Anket</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <select id="searchTimeSelect" class="form-select form-select-sm rounded-pill bg-soft" aria-label="Zaman Aralığı">
+                                <option value="all">Tüm Zamanlar</option>
+                                <option value="day">Bugün</option>
+                                <option value="week">Bu Hafta</option>
+                                <option value="month">Bu Ay</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <input type="text" id="searchCommInput" class="form-control form-control-sm rounded-pill bg-soft" placeholder="Topluluk (n/...)">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <input type="text" id="searchFlairInput" class="form-control form-control-sm rounded-pill bg-soft" placeholder="Flair filtresi">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="searchResultsContainer">
+                <div class="text-center text-muted p-4">Arama sonuçları yükleniyor...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/pages/search.js"></script>
+</body>
+</html>

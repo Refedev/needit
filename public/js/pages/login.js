@@ -17,7 +17,7 @@ function getNextUrl() {
     if (next && next.startsWith('/') && !next.startsWith('//')) {
         return next;
     }
-    return 'index.html';
+    return '/';
 }
 
 (async () => {

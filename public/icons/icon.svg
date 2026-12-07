@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="needitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4500"/>
+      <stop offset="100%" stop-color="#ff7a00"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#needitGrad)"/>
+  <path d="M34 38h60c5.5 0 10 4.5 10 10v34c0 5.5-4.5 10-10 10H64l-16 14v-14H34c-5.5 0-10-4.5-10-10V48c0-5.5 4.5-10 10-10z" fill="#ffffff"/>
+  <circle cx="48" cy="65" r="6" fill="#ff4500"/>
+  <circle cx="64" cy="65" r="6" fill="#ff4500"/>
+  <circle cx="80" cy="65" r="6" fill="#ff4500"/>
+</svg>
