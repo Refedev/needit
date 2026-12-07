@@ -5,6 +5,7 @@ import { toggleTheme, syncThemeIcons } from './theme.js';
 import { openDmModal, onNotificationEvent, onDmUnreadChange, getDmUnreadCount } from './dm.js';
 import { profileUrl, communityUrl } from './routes.js';
 import { initHoverCards } from './hoverCard.js';
+import { showToast } from './toast.js';
 
 let notificationsBound = false;
 let dmBadgeBound = false;
@@ -178,6 +179,13 @@ export function renderNavbar() {
     const currentQ = params.get('q') || '';
     const avatar = user ? safeUrl(user.avatar_url) : '';
 
+    const showVerifyBanner = Boolean(
+        user &&
+        user.email &&
+        !user.email_verified &&
+        !sessionStorage.getItem('needit_verify_banner_dismissed')
+    );
+
     host.innerHTML = `
     <nav class="navbar navbar-expand-lg needit-navbar sticky-top">
         <div class="container gap-2 py-1">
@@ -247,7 +255,21 @@ export function renderNavbar() {
                 `}
             </div>
         </div>
-    </nav>`;
+    </nav>
+    ${showVerifyBanner ? `
+        <div id="verifyEmailBanner" class="verify-email-banner">
+            <div class="container d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+                <div class="d-flex align-items-center gap-2 small fw-medium">
+                    <i class="bi bi-envelope-exclamation-fill" aria-hidden="true"></i>
+                    <span>E-posta adresiniz (<strong>${escapeHtml(user.email)}</strong>) henüz doğrulanmadı.</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" id="resendVerifyBannerBtn" class="btn btn-sm btn-soft rounded-pill px-3 py-0 fw-semibold">Tekrar Gönder</button>
+                    <button type="button" id="dismissVerifyBannerBtn" class="btn btn-sm btn-link text-reset p-0 px-1" aria-label="Bildirimi kapat"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+            </div>
+        </div>
+    ` : ''}`;
 
     syncThemeIcons();
     renderMobileBottomBar(user);
@@ -426,6 +448,26 @@ export function renderNavbar() {
     });
 
     if (user) {
+        const resendBtn = document.getElementById('resendVerifyBannerBtn');
+        resendBtn?.addEventListener('click', async () => {
+            resendBtn.disabled = true;
+            try {
+                const res = await apiFetch('/auth/resend-verification', { method: 'POST' });
+                showToast(res.message || 'Doğrulama bağlantısı gönderildi.', 'success');
+            } catch (err) {
+                showToast(err.message || 'Doğrulama e-postası gönderilemedi.', 'danger');
+            } finally {
+                setTimeout(() => {
+                    if (resendBtn.isConnected) resendBtn.disabled = false;
+                }, 4000);
+            }
+        });
+
+        document.getElementById('dismissVerifyBannerBtn')?.addEventListener('click', () => {
+            sessionStorage.setItem('needit_verify_banner_dismissed', '1');
+            document.getElementById('verifyEmailBanner')?.remove();
+        });
+
         updateDmBadges(getDmUnreadCount());
         if (!dmBadgeBound) {
             dmBadgeBound = true;

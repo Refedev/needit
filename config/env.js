@@ -50,6 +50,9 @@ const CLOUDINARY_CONFIGURED = Boolean(
 
 const TURNSTILE_SITE_KEY = (process.env.TURNSTILE_SITE_KEY || '').trim();
 const TURNSTILE_SECRET_KEY = (process.env.TURNSTILE_SECRET_KEY || '').trim();
+const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
+const EMAIL_FROM = (process.env.EMAIL_FROM || 'Needit <onboarding@resend.dev>').trim();
+const APP_BASE_URL = (process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
 
 module.exports = {
     PORT,
@@ -61,5 +64,8 @@ module.exports = {
     JWT_SECRET,
     CLOUDINARY_CONFIGURED,
     TURNSTILE_SITE_KEY,
-    TURNSTILE_SECRET_KEY
+    TURNSTILE_SECRET_KEY,
+    RESEND_API_KEY,
+    EMAIL_FROM,
+    APP_BASE_URL
 };

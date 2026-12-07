@@ -81,6 +81,9 @@ if (NODE_ENV !== 'test') {
     app.use('/api', apiLimiter);
     app.use('/api/auth/login', authLimiter);
     app.use('/api/auth/register', authLimiter);
+    app.use('/api/auth/forgot-password', authLimiter);
+    app.use('/api/auth/reset-password', authLimiter);
+    app.use('/api/auth/resend-verification', authLimiter);
 }
 
 // Static assets & DOMPurify vendor script
@@ -106,6 +109,22 @@ app.get('/login', (req, res) => {
     res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
         title: 'Needit — Giriş Yap',
         description: 'Needit hesabına giriş yap veya yeni hesap oluştur.',
+        url: fullUrl(req)
+    }));
+});
+
+app.get('/verify-email', (req, res) => {
+    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
+        title: 'Needit — E-posta Doğrulama',
+        description: 'Needit hesabınızın e-posta adresini doğrulayın.',
+        url: fullUrl(req)
+    }));
+});
+
+app.get('/reset-password', (req, res) => {
+    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
+        title: 'Needit — Şifre Sıfırlama',
+        description: 'Needit hesabınız için yeni şifre belirleyin.',
         url: fullUrl(req)
     }));
 });

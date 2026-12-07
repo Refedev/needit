@@ -48,5 +48,6 @@ npm audit --omit=dev
 
 ## Harici Servis Notları
 
+- **Resend E-posta Doğrulama & Şifre Sıfırlama:** `RESEND_API_KEY`, `EMAIL_FROM` (varsayılan: `Needit <onboarding@resend.dev>`) ve `APP_BASE_URL` ortam değişkenlerini eklediğinizde kayıt doğrulama, tekrar gönderme ve şifremi unuttum e-postaları Resend HTTP API üzerinden gönderilir; `RESEND_API_KEY` tanımlı değilse geliştirme kolaylığı olarak bağlantılar sunucu konsoluna yazdırılır. Üretim ortamında kendi alan adınızı Resend üzerinde doğrulamanız gerekir.
 - **Cloudflare Turnstile (Opsiyonel Bot Koruması):** `TURNSTILE_SITE_KEY` ve `TURNSTILE_SECRET_KEY` ortam değişkenleri tanımlandığında `/api/auth/register` uç noktası Turnstile doğrulamasını etkinleştirir.
-- **E-posta Doğrulama / Şifre Sıfırlama & OAuth:** Harici SMTP sağlayıcısı veya OAuth istemci kimlik bilgileri gerektirdiği için çekirdek kurulumda harici anahtar bağımlılığı olmadan çalışacak şekilde opsiyonel bırakılmıştır.
+- **OAuth:** Harici OAuth istemci kimlik bilgileri gerektirdiği için opsiyonel bırakılmıştır.

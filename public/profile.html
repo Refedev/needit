@@ -150,6 +150,25 @@
                             <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4">Biyografiyi Kaydet</button>
                         </form>
                         <hr>
+                        <form id="changeEmailForm" class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <h6 class="fw-bold small mb-0">E-posta &amp; Doğrulama</h6>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span id="profileEmailStatusBadge" class="badge rounded-pill bg-soft text-muted border">Eklenmedi</span>
+                                    <button type="button" id="profileResendVerifyBtn" class="btn btn-link btn-sm p-0 text-decoration-none d-none">Tekrar Gönder</button>
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-6">
+                                    <input type="email" id="emailInput" class="form-control bg-soft" maxlength="255" placeholder="ornek@alanadi.com" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <input type="password" id="emailCurrentPassword" class="form-control bg-soft" placeholder="Onay için mevcut şifre" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-soft btn-sm rounded-pill px-4">E-postayı Kaydet</button>
+                        </form>
+                        <hr>
                         <form id="changePasswordForm">
                             <h6 class="fw-bold small mb-2">Şifre Değiştir</h6>
                             <div class="row g-2 mb-2">

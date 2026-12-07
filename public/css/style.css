@@ -1746,3 +1746,9 @@ h1, h2, h3, h4, h5, h6, .brand-logo, .post-title-link a {
     line-height: 1.7;
     color: var(--text-main);
 }
+
+.verify-email-banner {
+    background-color: var(--karma-bg);
+    border-bottom: 1px solid var(--karma-border);
+    color: var(--karma-text);
+}

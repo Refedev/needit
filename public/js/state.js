@@ -35,6 +35,8 @@ export async function refreshCurrentUser() {
         localStorage.setItem('user', JSON.stringify({
             id: currentUser.id,
             username: currentUser.username,
+            email: currentUser.email || null,
+            email_verified: Boolean(currentUser.email_verified),
             karma: currentUser.karma,
             coins: currentUser.coins,
             avatar_url: currentUser.avatar_url

@@ -163,6 +163,26 @@ async function loadProfile() {
             }
             document.getElementById('bioInput').value = user.bio || '';
 
+            const emailInput = document.getElementById('emailInput');
+            const emailStatusBadge = document.getElementById('profileEmailStatusBadge');
+            const emailResendBtn = document.getElementById('profileResendVerifyBtn');
+            if (emailInput) emailInput.value = me.email || '';
+            if (emailStatusBadge) {
+                if (!me.email) {
+                    emailStatusBadge.textContent = 'Eklenmedi';
+                    emailStatusBadge.className = 'badge rounded-pill bg-soft text-muted border';
+                    emailResendBtn?.classList.add('d-none');
+                } else if (me.email_verified) {
+                    emailStatusBadge.textContent = 'Doğrulandı';
+                    emailStatusBadge.className = 'badge rounded-pill badge-pinned';
+                    emailResendBtn?.classList.add('d-none');
+                } else {
+                    emailStatusBadge.textContent = 'Doğrulanmadı';
+                    emailStatusBadge.className = 'badge rounded-pill badge-locked';
+                    emailResendBtn?.classList.remove('d-none');
+                }
+            }
+
             if (user.avatar_config) {
                 try {
                     const cfg = JSON.parse(user.avatar_config);
@@ -278,6 +298,47 @@ function bindProfileHandlers() {
             showToast('Biyografi güncellendi.', 'success');
         } catch (err) {
             showToast(err.message || 'Biyografi güncellenemedi.', 'danger');
+        }
+    });
+
+    document.getElementById('changeEmailForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = document.getElementById('emailInput').value.trim();
+        const password = document.getElementById('emailCurrentPassword').value;
+        try {
+            const res = await apiFetch('/auth/me/email', {
+                method: 'PUT',
+                body: { email, password }
+            });
+            document.getElementById('emailCurrentPassword').value = '';
+            sessionStorage.removeItem('needit_verify_banner_dismissed');
+            await refreshCurrentUser();
+            renderNavbar();
+            const badge = document.getElementById('profileEmailStatusBadge');
+            const resendBtn = document.getElementById('profileResendVerifyBtn');
+            if (badge) {
+                badge.textContent = 'Doğrulanmadı';
+                badge.className = 'badge rounded-pill badge-locked';
+            }
+            resendBtn?.classList.remove('d-none');
+            showToast(res.message || 'E-posta güncellendi.', 'success');
+        } catch (err) {
+            showToast(err.message || 'E-posta güncellenemedi.', 'danger');
+        }
+    });
+
+    document.getElementById('profileResendVerifyBtn')?.addEventListener('click', async () => {
+        const btn = document.getElementById('profileResendVerifyBtn');
+        if (btn) btn.disabled = true;
+        try {
+            const res = await apiFetch('/auth/resend-verification', { method: 'POST' });
+            showToast(res.message || 'Doğrulama bağlantısı gönderildi.', 'success');
+        } catch (err) {
+            showToast(err.message || 'Gönderilemedi.', 'danger');
+        } finally {
+            setTimeout(() => {
+                if (btn) btn.disabled = false;
+            }, 4000);
         }
     });
 

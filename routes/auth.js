@@ -4,16 +4,53 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { z } = require('zod');
 const { pool } = require('../db/database');
-const { JWT_SECRET, NODE_ENV, TURNSTILE_SECRET_KEY } = require('../config/env');
+const { JWT_SECRET, NODE_ENV, TURNSTILE_SECRET_KEY, APP_BASE_URL } = require('../config/env');
 const { AWARD_CATALOG } = require('../config/awards');
 const { uploadSingleAvatar, uploadBufferToCloudinary, deleteFromCloudinary } = require('../config/cloudinary');
 const { authenticateToken } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { validateAvatarUrl } = require('../utils/sanitize');
 const { setAuthCookies, clearAuthCookies, parseCookies } = require('../utils/cookies');
+const { sendVerificationEmail, sendPasswordResetEmail, isEmailConfigured } = require('../utils/email');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
+
+function resolveBaseUrl(req) {
+    if (APP_BASE_URL) return APP_BASE_URL;
+    return `${req.protocol}://${req.get('host')}`;
+}
+
+async function createEmailToken(db, { userId, email, purpose, ttlHours }) {
+    await db.query(
+        'UPDATE email_tokens SET used_at = NOW() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL',
+        [userId, purpose]
+    );
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000);
+    await db.query(
+        `INSERT INTO email_tokens (user_id, email, purpose, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [userId, email, purpose, tokenHash, expiresAt.toISOString()]
+    );
+    return rawToken;
+}
+
+async function checkTokenCooldown(db, { userId, purpose, cooldownSec = 60 }) {
+    const res = await db.query(
+        `SELECT created_at
+         FROM email_tokens
+         WHERE user_id = $1 AND purpose = $2
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [userId, purpose]
+    );
+    const last = res.rows[0]?.created_at;
+    if (!last) return 0;
+    const elapsedSec = Math.floor((Date.now() - new Date(last).getTime()) / 1000);
+    return elapsedSec < cooldownSec ? cooldownSec - elapsedSec : 0;
+}
 
 const DEFAULT_NOTIF_PREFS = {
     upvote: true,
@@ -78,10 +115,35 @@ const registerSchema = z.object({
         .min(3, 'Kullanıcı adı en az 3 karakter olmalıdır.')
         .max(24, 'Kullanıcı adı en fazla 24 karakter olabilir.')
         .regex(/^[a-zA-Z0-9_]+$/, 'Kullanıcı adı yalnızca harf, rakam ve alt çizgi (_) içerebilir.'),
+    email: z.preprocess(
+        (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+        z.string().trim().toLowerCase().email('Geçerli bir e-posta adresi girin.').max(255).optional()
+    ),
     password: z
         .string()
         .min(6, 'Şifre en az 6 karakter olmalıdır.')
         .max(128, 'Şifre en fazla 128 karakter olabilir.')
+});
+
+const verifyEmailSchema = z.object({
+    token: z.string().trim().min(32, 'Geçersiz doğrulama anahtarı.').max(128)
+});
+
+const updateEmailSchema = z.object({
+    email: z.string().trim().toLowerCase().email('Geçerli bir e-posta adresi girin.').max(255),
+    password: z.string().min(1, 'Mevcut şifreniz gereklidir.')
+});
+
+const forgotPasswordSchema = z.object({
+    email: z.string().trim().toLowerCase().email('Geçerli bir e-posta adresi girin.').max(255)
+});
+
+const resetPasswordSchema = z.object({
+    token: z.string().trim().min(32, 'Geçersiz sıfırlama anahtarı.').max(128),
+    newPassword: z
+        .string()
+        .min(6, 'Yeni şifre en az 6 karakter olmalıdır.')
+        .max(128, 'Yeni şifre en fazla 128 karakter olabilir.')
 });
 
 const loginSchema = z.object({
@@ -111,7 +173,7 @@ const deleteAccountSchema = z.object({
 });
 
 router.post('/register', validate({ body: registerSchema }), async (req, res, next) => {
-    const { username, password } = req.validated.body;
+    const { username, email, password } = req.validated.body;
     try {
         const turnstileOk = await verifyTurnstile(req.body?.cf_turnstile_token, req.ip);
         if (!turnstileOk) {
@@ -119,12 +181,52 @@ router.post('/register', validate({ body: registerSchema }), async (req, res, ne
         }
         const hashedPassword = await bcrypt.hash(password, 10);
         const result = await pool.query(
-            'INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, username',
-            [username, hashedPassword]
+            `INSERT INTO users (username, password, email, email_verified)
+             VALUES ($1, $2, $3, FALSE)
+             RETURNING id, username, email, email_verified`,
+            [username, hashedPassword, email || null]
         );
-        res.status(201).json(result.rows[0]);
+        const created = result.rows[0];
+
+        let verificationSent = false;
+        let emailMode = null;
+        if (created.email) {
+            try {
+                const rawToken = await createEmailToken(pool, {
+                    userId: created.id,
+                    email: created.email,
+                    purpose: 'verify_email',
+                    ttlHours: 24
+                });
+                const verifyUrl = `${resolveBaseUrl(req)}/verify-email?token=${encodeURIComponent(rawToken)}`;
+                const sendRes = await sendVerificationEmail({
+                    to: created.email,
+                    username: created.username,
+                    verifyUrl
+                });
+                verificationSent = true;
+                emailMode = sendRes.mode;
+            } catch {
+                verificationSent = false;
+            }
+        }
+
+        res.status(201).json({
+            id: created.id,
+            username: created.username,
+            email: created.email || null,
+            email_verified: Boolean(created.email_verified),
+            verificationSent,
+            emailMode
+        });
     } catch (err) {
         if (err && err.code === '23505') {
+            const isEmailConflict =
+                (err.constraint && err.constraint.includes('email')) ||
+                (err.message && err.message.includes('email'));
+            if (isEmailConflict) {
+                return next(new AppError(409, 'Bu e-posta adresi zaten kullanılıyor.'));
+            }
             return next(new AppError(409, 'Bu kullanıcı adı zaten kullanılıyor.'));
         }
         next(err);
@@ -135,7 +237,9 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     const { username, password } = req.validated.body;
     try {
         const result = await pool.query(
-            'SELECT id, username, password, karma, post_karma, comment_karma, coins, avatar_url FROM users WHERE username = $1',
+            `SELECT id, username, email, email_verified, password, karma, post_karma, comment_karma, coins, avatar_url
+             FROM users
+             WHERE username = $1 OR LOWER(email) = LOWER($1)`,
             [username]
         );
         const user = result.rows[0];
@@ -166,6 +270,8 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
             user: {
                 id: user.id,
                 username: user.username,
+                email: user.email || null,
+                email_verified: Boolean(user.email_verified),
                 karma: user.karma,
                 post_karma: user.post_karma,
                 comment_karma: user.comment_karma,
@@ -189,7 +295,7 @@ router.post('/refresh', async (req, res, next) => {
     try {
         const rowRes = await pool.query(
             `SELECT rt.id AS refresh_id, rt.user_id, rt.revoked_at, rt.expires_at,
-                    u.id, u.username, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
+                    u.id, u.username, u.email, u.email_verified, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
              FROM refresh_tokens rt
              JOIN users u ON u.id = rt.user_id
              WHERE rt.token_hash = $1`,
@@ -219,6 +325,8 @@ router.post('/refresh', async (req, res, next) => {
             user: {
                 id: row.id,
                 username: row.username,
+                email: row.email || null,
+                email_verified: Boolean(row.email_verified),
                 karma: row.karma,
                 post_karma: row.post_karma,
                 comment_karma: row.comment_karma,
@@ -294,7 +402,7 @@ router.delete('/me', authenticateToken, validate({ body: deleteAccountSchema }),
 router.get('/me', authenticateToken, async (req, res, next) => {
     try {
         const result = await pool.query(
-            'SELECT id, username, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at FROM users WHERE id = $1',
+            'SELECT id, username, email, email_verified, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at FROM users WHERE id = $1',
             [req.user.id]
         );
         const user = result.rows[0];
@@ -308,9 +416,229 @@ router.get('/me', authenticateToken, async (req, res, next) => {
         );
         const exclusiveAwards = awardsResult.rows.map((a) => a.award_type);
 
-        res.json({ ...user, exclusiveAwards });
+        res.json({
+            ...user,
+            email: user.email || null,
+            email_verified: Boolean(user.email_verified),
+            exclusiveAwards
+        });
     } catch (err) {
         next(err);
+    }
+});
+
+router.post('/verify-email', validate({ body: verifyEmailSchema }), async (req, res, next) => {
+    const tokenHash = crypto.createHash('sha256').update(req.validated.body.token).digest('hex');
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const tokRes = await client.query(
+            `SELECT et.*, u.email AS current_email
+             FROM email_tokens et
+             JOIN users u ON u.id = et.user_id
+             WHERE et.token_hash = $1 AND et.purpose = 'verify_email'
+             FOR UPDATE`,
+            [tokenHash]
+        );
+        const tok = tokRes.rows[0];
+        if (!tok || tok.used_at || new Date(tok.expires_at).getTime() <= Date.now()) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Doğrulama bağlantısı geçersiz veya süresi dolmuş.'));
+        }
+
+        if (tok.current_email && tok.current_email.toLowerCase() !== tok.email.toLowerCase()) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Bu doğrulama bağlantısı artık güncel e-posta adresinizle eşleşmiyor.'));
+        }
+
+        await client.query(
+            `UPDATE users
+             SET email = COALESCE(email, $1), email_verified = TRUE, email_verified_at = NOW()
+             WHERE id = $2`,
+            [tok.email, tok.user_id]
+        );
+        await client.query('UPDATE email_tokens SET used_at = NOW() WHERE id = $1', [tok.id]);
+        await client.query('COMMIT');
+
+        res.json({ verified: true, message: 'E-posta adresiniz başarıyla doğrulandı!' });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        next(err);
+    } finally {
+        client.release();
+    }
+});
+
+router.post('/resend-verification', authenticateToken, async (req, res, next) => {
+    try {
+        const userRes = await pool.query(
+            'SELECT id, username, email, email_verified FROM users WHERE id = $1',
+            [req.user.id]
+        );
+        const user = userRes.rows[0];
+        if (!user) return next(new AppError(401, 'Kullanıcı bulunamadı.'));
+        if (!user.email) return next(new AppError(400, 'Hesabınızda kayıtlı bir e-posta adresi yok.'));
+        if (user.email_verified) return next(new AppError(400, 'E-posta adresiniz zaten doğrulanmış.'));
+
+        const waitSec = await checkTokenCooldown(pool, {
+            userId: user.id,
+            purpose: 'verify_email',
+            cooldownSec: 60
+        });
+        if (waitSec > 0) {
+            return next(new AppError(429, `Lütfen yeni doğrulama e-postası için ${waitSec} saniye bekleyin.`));
+        }
+
+        const rawToken = await createEmailToken(pool, {
+            userId: user.id,
+            email: user.email,
+            purpose: 'verify_email',
+            ttlHours: 24
+        });
+        const verifyUrl = `${resolveBaseUrl(req)}/verify-email?token=${encodeURIComponent(rawToken)}`;
+        let sendRes;
+        try {
+            sendRes = await sendVerificationEmail({
+                to: user.email,
+                username: user.username,
+                verifyUrl
+            });
+        } catch {
+            return next(new AppError(502, 'E-posta gönderilemedi. Lütfen daha sonra tekrar deneyin.'));
+        }
+
+        res.json({
+            sent: true,
+            mode: sendRes.mode,
+            message: isEmailConfigured()
+                ? 'Doğrulama bağlantısı e-posta adresinize gönderildi.'
+                : 'Geliştirme modu: Doğrulama bağlantısı sunucu konsoluna yazdırıldı.'
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.put('/me/email', authenticateToken, validate({ body: updateEmailSchema }), async (req, res, next) => {
+    const { email, password } = req.validated.body;
+    try {
+        const userRes = await pool.query('SELECT id, username, password FROM users WHERE id = $1', [req.user.id]);
+        const user = userRes.rows[0];
+        if (!user) return next(new AppError(401, 'Kullanıcı bulunamadı.'));
+
+        const valid = await bcrypt.compare(password, user.password);
+        if (!valid) return next(new AppError(403, 'Mevcut şifre hatalı.'));
+
+        await pool.query(
+            'UPDATE users SET email = $1, email_verified = FALSE, email_verified_at = NULL WHERE id = $2',
+            [email, user.id]
+        );
+
+        let verificationSent = false;
+        try {
+            const rawToken = await createEmailToken(pool, {
+                userId: user.id,
+                email,
+                purpose: 'verify_email',
+                ttlHours: 24
+            });
+            const verifyUrl = `${resolveBaseUrl(req)}/verify-email?token=${encodeURIComponent(rawToken)}`;
+            await sendVerificationEmail({ to: email, username: user.username, verifyUrl });
+            verificationSent = true;
+        } catch {
+            verificationSent = false;
+        }
+
+        res.json({
+            email,
+            email_verified: false,
+            verificationSent,
+            message: 'E-posta adresiniz güncellendi. Doğrulama bağlantısı gönderildi.'
+        });
+    } catch (err) {
+        if (err && err.code === '23505') {
+            return next(new AppError(409, 'Bu e-posta adresi başka bir hesapta kullanılıyor.'));
+        }
+        next(err);
+    }
+});
+
+router.post('/forgot-password', validate({ body: forgotPasswordSchema }), async (req, res) => {
+    const { email } = req.validated.body;
+    const genericMsg = 'Bu e-posta adresi sistemde kayıtlıysa şifre sıfırlama bağlantısı gönderildi.';
+
+    try {
+        const userRes = await pool.query(
+            'SELECT id, username, email FROM users WHERE LOWER(email) = LOWER($1)',
+            [email]
+        );
+        const user = userRes.rows[0];
+        if (user) {
+            const waitSec = await checkTokenCooldown(pool, {
+                userId: user.id,
+                purpose: 'reset_password',
+                cooldownSec: 60
+            });
+            if (waitSec === 0) {
+                const rawToken = await createEmailToken(pool, {
+                    userId: user.id,
+                    email: user.email,
+                    purpose: 'reset_password',
+                    ttlHours: 1
+                });
+                const resetUrl = `${resolveBaseUrl(req)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+                await sendPasswordResetEmail({
+                    to: user.email,
+                    username: user.username,
+                    resetUrl
+                }).catch(() => {});
+            }
+        }
+    } catch {
+        // Keep response uniform to avoid account enumeration
+    }
+
+    res.json({ message: genericMsg });
+});
+
+router.post('/reset-password', validate({ body: resetPasswordSchema }), async (req, res, next) => {
+    const { token, newPassword } = req.validated.body;
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const tokRes = await client.query(
+            `SELECT * FROM email_tokens
+             WHERE token_hash = $1 AND purpose = 'reset_password'
+             FOR UPDATE`,
+            [tokenHash]
+        );
+        const tok = tokRes.rows[0];
+        if (!tok || tok.used_at || new Date(tok.expires_at).getTime() <= Date.now()) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş.'));
+        }
+
+        const hashed = await bcrypt.hash(newPassword, 10);
+        await client.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, tok.user_id]);
+        await client.query('UPDATE email_tokens SET used_at = NOW() WHERE id = $1', [tok.id]);
+        await client.query(
+            'UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
+            [tok.user_id]
+        );
+        await client.query('COMMIT');
+
+        clearAuthCookies(res, { isProd: NODE_ENV === 'production' });
+        res.json({
+            reset: true,
+            message: 'Şifreniz başarıyla sıfırlandı. Yeni şifrenizle giriş yapabilirsiniz.'
+        });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        next(err);
+    } finally {
+        client.release();
     }
 });
 

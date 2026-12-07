@@ -48,11 +48,14 @@
                         <div class="tab-pane fade show active" id="login" role="tabpanel">
                             <form id="loginForm">
                                 <div class="mb-3">
-                                    <label class="form-label text-muted small fw-semibold">Kullanıcı Adı</label>
+                                    <label class="form-label text-muted small fw-semibold" for="loginUsername">Kullanıcı Adı veya E-posta</label>
                                     <input type="text" class="form-control form-control-lg bg-soft" id="loginUsername" required autocomplete="username">
                                 </div>
                                 <div class="mb-4">
-                                    <label class="form-label text-muted small fw-semibold">Şifre</label>
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label class="form-label text-muted small fw-semibold mb-0" for="loginPassword">Şifre</label>
+                                        <button type="button" id="showForgotBtn" class="btn btn-link btn-sm p-0 text-decoration-none small">Şifremi unuttum</button>
+                                    </div>
                                     <div class="input-group">
                                         <input type="password" class="form-control form-control-lg bg-soft" id="loginPassword" required autocomplete="current-password">
                                         <button type="button" class="btn btn-soft" data-toggle-password="loginPassword" aria-label="Şifreyi göster/gizle">
@@ -67,11 +70,15 @@
                         <div class="tab-pane fade" id="register" role="tabpanel">
                             <form id="registerForm">
                                 <div class="mb-3">
-                                    <label class="form-label text-muted small fw-semibold">Kullanıcı Adı (3-24 karakter, harf/rakam/_)</label>
+                                    <label class="form-label text-muted small fw-semibold" for="regUsername">Kullanıcı Adı (3-24 karakter, harf/rakam/_)</label>
                                     <input type="text" class="form-control form-control-lg bg-soft" id="regUsername" minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]+" required autocomplete="username">
                                 </div>
+                                <div class="mb-3">
+                                    <label class="form-label text-muted small fw-semibold" for="regEmail">E-posta Adresi</label>
+                                    <input type="email" class="form-control form-control-lg bg-soft" id="regEmail" maxlength="255" required autocomplete="email" placeholder="ornek@alanadi.com">
+                                </div>
                                 <div class="mb-4">
-                                    <label class="form-label text-muted small fw-semibold">Şifre (En az 6 karakter)</label>
+                                    <label class="form-label text-muted small fw-semibold" for="regPassword">Şifre (En az 6 karakter)</label>
                                     <div class="input-group">
                                         <input type="password" class="form-control form-control-lg bg-soft" id="regPassword" minlength="6" required autocomplete="new-password">
                                         <button type="button" class="btn btn-soft" data-toggle-password="regPassword" aria-label="Şifreyi göster/gizle">
@@ -82,6 +89,53 @@
                                 <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-semibold">Kayıt Ol</button>
                             </form>
                         </div>
+                    </div>
+
+                    <div id="forgotPanel" class="d-none">
+                        <h5 class="fw-bold mb-1">Şifre Sıfırlama</h5>
+                        <p class="text-muted small mb-3">Hesabınıza kayıtlı e-posta adresinizi girin, size sıfırlama bağlantısı gönderelim.</p>
+                        <form id="forgotForm">
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-semibold" for="forgotEmail">E-posta Adresi</label>
+                                <input type="email" class="form-control form-control-lg bg-soft" id="forgotEmail" required autocomplete="email" placeholder="ornek@alanadi.com">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-semibold mb-2">Sıfırlama Bağlantısı Gönder</button>
+                            <button type="button" id="backToLoginFromForgot" class="btn btn-soft w-100 rounded-pill">Giriş ekranına dön</button>
+                        </form>
+                    </div>
+
+                    <div id="resetPanel" class="d-none">
+                        <h5 class="fw-bold mb-1">Yeni Şifre Belirle</h5>
+                        <p class="text-muted small mb-3">Hesabınız için en az 6 karakterli yeni bir şifre girin.</p>
+                        <form id="resetForm">
+                            <div class="mb-3">
+                                <label class="form-label text-muted small fw-semibold" for="resetNewPassword">Yeni Şifre</label>
+                                <div class="input-group">
+                                    <input type="password" class="form-control form-control-lg bg-soft" id="resetNewPassword" minlength="6" required autocomplete="new-password">
+                                    <button type="button" class="btn btn-soft" data-toggle-password="resetNewPassword" aria-label="Şifreyi göster/gizle">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label text-muted small fw-semibold" for="resetConfirmPassword">Yeni Şifre (Tekrar)</label>
+                                <div class="input-group">
+                                    <input type="password" class="form-control form-control-lg bg-soft" id="resetConfirmPassword" minlength="6" required autocomplete="new-password">
+                                    <button type="button" class="btn btn-soft" data-toggle-password="resetConfirmPassword" aria-label="Şifreyi göster/gizle">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill shadow-sm fw-semibold mb-2">Şifreyi Güncelle</button>
+                            <a href="/login" class="btn btn-soft w-100 rounded-pill">Giriş ekranına dön</a>
+                        </form>
+                    </div>
+
+                    <div id="verifyPanel" class="d-none text-center py-2">
+                        <div id="verifyIconWrap" class="empty-state-icon mb-3"><div class="spinner-border text-primary" role="status"></div></div>
+                        <h5 id="verifyStatusTitle" class="fw-bold mb-2">E-posta Doğrulanıyor...</h5>
+                        <p id="verifyStatusMsg" class="text-muted small mb-4">Lütfen bekleyin, bağlantınız kontrol ediliyor.</p>
+                        <a id="verifyActionLink" href="/" class="btn btn-primary rounded-pill px-4 fw-semibold d-none">Devam Et</a>
                     </div>
 
                     <div id="authAlert" class="alert mt-3 d-none" role="alert"></div>
