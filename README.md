@@ -50,4 +50,7 @@ npm audit --omit=dev
 
 - **Resend E-posta Doğrulama & Şifre Sıfırlama:** `RESEND_API_KEY`, `EMAIL_FROM` (varsayılan: `Needit <onboarding@resend.dev>`) ve `APP_BASE_URL` ortam değişkenlerini eklediğinizde kayıt doğrulama, tekrar gönderme ve şifremi unuttum e-postaları Resend HTTP API üzerinden gönderilir; `RESEND_API_KEY` tanımlı değilse geliştirme kolaylığı olarak bağlantılar sunucu konsoluna yazdırılır. Üretim ortamında kendi alan adınızı Resend üzerinde doğrulamanız gerekir.
 - **Cloudflare Turnstile (Opsiyonel Bot Koruması):** `TURNSTILE_SITE_KEY` ve `TURNSTILE_SECRET_KEY` ortam değişkenleri tanımlandığında `/api/auth/register` uç noktası Turnstile doğrulamasını etkinleştirir.
-- **OAuth:** Harici OAuth istemci kimlik bilgileri gerektirdiği için opsiyonel bırakılmıştır.
+- **Google ile Giriş (Google OAuth 2.0 + PKCE):**
+  1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) üzerinden **OAuth 2.0 Client ID (Web application)** oluşturun.
+  2. **Authorized redirect URIs** listesine `<APP_BASE_URL>/api/auth/google/callback` (yerelde örn. `http://localhost:3000/api/auth/google/callback`) adresini ekleyin.
+  3. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` ve üretimde `APP_BASE_URL` (isteğe bağlı olarak `GOOGLE_CALLBACK_URL`) ortam değişkenlerini `.env` veya barındırma paneline ekleyin.

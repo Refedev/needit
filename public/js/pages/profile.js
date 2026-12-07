@@ -93,6 +93,29 @@ async function loadOwnerCollection(endpoint, containerId, emptyText) {
     }
 }
 
+function syncAccountSecurityUi(me) {
+    const googleBadge = document.getElementById('profileGoogleBadge');
+    const currentWrap = document.getElementById('currentPasswordWrap');
+    const currentInput = document.getElementById('currentPasswordInput');
+    const noPassHint = document.getElementById('googleNoPasswordHint');
+    const titleEl = document.getElementById('changePasswordTitle');
+    const submitBtn = document.getElementById('changePasswordSubmitBtn');
+
+    if (googleBadge) {
+        googleBadge.classList.toggle('d-none', !me?.google_linked);
+    }
+
+    const noPassword = me?.has_password === false;
+    currentWrap?.classList.toggle('d-none', noPassword);
+    noPassHint?.classList.toggle('d-none', !noPassword);
+    if (currentInput) {
+        currentInput.required = !noPassword;
+        if (noPassword) currentInput.value = '';
+    }
+    if (titleEl) titleEl.textContent = noPassword ? 'Şifre Oluştur' : 'Şifre Değiştir';
+    if (submitBtn) submitBtn.textContent = noPassword ? 'Şifre Oluştur' : 'Şifreyi Güncelle';
+}
+
 async function loadProfile() {
     const me = getCurrentUser();
     if (!profileUsername || profileUsername === 'me') {
@@ -182,6 +205,7 @@ async function loadProfile() {
                     emailResendBtn?.classList.remove('d-none');
                 }
             }
+            syncAccountSecurityUi(me);
 
             if (user.avatar_config) {
                 try {
@@ -346,13 +370,16 @@ function bindProfileHandlers() {
         e.preventDefault();
         const currentPassword = document.getElementById('currentPasswordInput').value;
         const newPassword = document.getElementById('newPasswordInput').value;
+        const body = currentPassword ? { currentPassword, newPassword } : { newPassword };
         try {
-            await apiFetch('/auth/password', {
+            const res = await apiFetch('/auth/password', {
                 method: 'PUT',
-                body: { currentPassword, newPassword }
+                body
             });
             e.target.reset();
-            showToast('Şifreniz başarıyla güncellendi.', 'success');
+            await refreshCurrentUser();
+            syncAccountSecurityUi(getCurrentUser());
+            showToast(res.message || 'Şifreniz başarıyla güncellendi.', 'success');
         } catch (err) {
             showToast(err.message || 'Şifre güncellenemedi.', 'danger');
         }

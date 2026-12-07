@@ -11,6 +11,23 @@ const authTabsContent = document.getElementById('authTabsContent');
 const forgotPanel = document.getElementById('forgotPanel');
 const resetPanel = document.getElementById('resetPanel');
 const verifyPanel = document.getElementById('verifyPanel');
+const googleAuthBlock = document.getElementById('googleAuthBlock');
+const googleLoginBtn = document.getElementById('googleLoginBtn');
+const googleLoginLabel = document.getElementById('googleLoginLabel');
+const googleAuthNote = document.getElementById('googleAuthNote');
+
+let googleBlockEnabled = false;
+let currentPanelMode = 'tabs';
+
+const OAUTH_ERROR_MESSAGES = {
+    cancelled: 'Google ile giriş iptal edildi.',
+    invalid_state: 'Güvenlik doğrulaması başarısız oldu. Lütfen tekrar deneyin.',
+    not_configured: 'Google ile giriş henüz sunucuda yapılandırılmamış.',
+    unverified_account: 'Bu e-posta adresine kayıtlı doğrulanmamış bir hesap var. Güvenliğiniz için önce mevcut şifrenizle giriş yapıp e-postanızı doğrulayın.',
+    unverified_google_email: 'Google hesabınızın e-posta adresi doğrulanmamış olduğu için giriş yapılamadı.',
+    account_conflict: 'Bu e-posta adresi farklı bir Google hesabıyla zaten eşleştirilmiş.',
+    failed: 'Google ile giriş sırasında bir hata oluştu. Lütfen tekrar deneyin.'
+};
 
 function showAuthAlert(message, type = 'danger') {
     if (!authAlert) return;
@@ -24,14 +41,59 @@ function hideAuthAlert() {
 }
 
 function showPanel(mode) {
+    currentPanelMode = mode;
     hideAuthAlert();
     const isTabs = mode === 'tabs';
     authTabs?.classList.toggle('d-none', !isTabs);
     authTabsContent?.classList.toggle('d-none', !isTabs);
+    googleAuthBlock?.classList.toggle('d-none', !isTabs || !googleBlockEnabled);
     forgotPanel?.classList.toggle('d-none', mode !== 'forgot');
     resetPanel?.classList.toggle('d-none', mode !== 'reset');
     verifyPanel?.classList.toggle('d-none', mode !== 'verify');
 }
+
+async function initGoogleProviderButton() {
+    if (!googleAuthBlock || !googleLoginBtn) return;
+    try {
+        const providers = await apiFetch('/auth/providers', { auth: false });
+        if (providers?.google) {
+            googleBlockEnabled = true;
+            const next = getNextUrl();
+            googleLoginBtn.href = next && next !== '/'
+                ? `/api/auth/google?next=${encodeURIComponent(next)}`
+                : '/api/auth/google';
+            googleLoginBtn.classList.remove('disabled');
+            googleLoginBtn.removeAttribute('aria-disabled');
+            googleLoginBtn.removeAttribute('tabindex');
+            delete googleLoginBtn.dataset.disabled;
+            if (googleLoginLabel) googleLoginLabel.textContent = 'Google ile Devam Et';
+            googleAuthNote?.classList.add('d-none');
+        } else if (providers?.isDev) {
+            googleBlockEnabled = true;
+            googleLoginBtn.href = '#';
+            googleLoginBtn.classList.add('disabled');
+            googleLoginBtn.setAttribute('aria-disabled', 'true');
+            googleLoginBtn.setAttribute('tabindex', '-1');
+            googleLoginBtn.dataset.disabled = 'true';
+            if (googleLoginLabel) googleLoginLabel.textContent = 'Google ile Devam Et';
+            if (googleAuthNote) {
+                googleAuthNote.textContent = 'API anahtarı bekleniyor';
+                googleAuthNote.classList.remove('d-none');
+            }
+        } else {
+            googleBlockEnabled = false;
+        }
+    } catch {
+        googleBlockEnabled = false;
+    }
+    googleAuthBlock.classList.toggle('d-none', currentPanelMode !== 'tabs' || !googleBlockEnabled);
+}
+
+googleLoginBtn?.addEventListener('click', (e) => {
+    if (googleLoginBtn.dataset.disabled === 'true') {
+        e.preventDefault();
+    }
+});
 
 function getNextUrl() {
     const params = new URLSearchParams(window.location.search);
@@ -120,6 +182,35 @@ async function handleVerifyEmailFlow(token) {
         return;
     }
 
+    if (params.get('oauth') === 'success') {
+        try {
+            const data = await apiFetch('/auth/refresh', { method: 'POST', auth: false });
+            if (data && data.token && data.user) {
+                localStorage.setItem('token', data.token);
+                localStorage.setItem('user', JSON.stringify(data.user));
+                window.location.replace(getNextUrl());
+                return;
+            }
+        } catch {
+            // fallback to error message below
+        }
+        window.history.replaceState({}, '', '/login');
+        showAuthAlert('Google oturumu başlatılamadı. Lütfen tekrar deneyin.');
+        void initGoogleProviderButton();
+        return;
+    }
+
+    const oauthError = params.get('oauth_error');
+    if (oauthError) {
+        const cleanParams = new URLSearchParams(window.location.search);
+        cleanParams.delete('oauth_error');
+        const cleanQuery = cleanParams.toString();
+        window.history.replaceState({}, '', cleanQuery ? `/login?${cleanQuery}` : '/login');
+        showAuthAlert(OAUTH_ERROR_MESSAGES[oauthError] || OAUTH_ERROR_MESSAGES.failed);
+        void initGoogleProviderButton();
+        return;
+    }
+
     if (getToken()) {
         try {
             await apiFetch('/auth/me');
@@ -136,6 +227,7 @@ async function handleVerifyEmailFlow(token) {
     } else if (params.get('tab') === 'forgot') {
         showPanel('forgot');
     }
+    void initGoogleProviderButton();
 })();
 
 document.getElementById('showForgotBtn')?.addEventListener('click', () => showPanel('forgot'));

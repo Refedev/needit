@@ -53,6 +53,9 @@ const TURNSTILE_SECRET_KEY = (process.env.TURNSTILE_SECRET_KEY || '').trim();
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const EMAIL_FROM = (process.env.EMAIL_FROM || 'Needit <onboarding@resend.dev>').trim();
 const APP_BASE_URL = (process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '');
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+const GOOGLE_CALLBACK_URL = (process.env.GOOGLE_CALLBACK_URL || '').trim();
 
 module.exports = {
     PORT,
@@ -67,5 +70,8 @@ module.exports = {
     TURNSTILE_SECRET_KEY,
     RESEND_API_KEY,
     EMAIL_FROM,
-    APP_BASE_URL
+    APP_BASE_URL,
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    GOOGLE_CALLBACK_URL
 };

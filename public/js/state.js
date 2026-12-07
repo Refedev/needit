@@ -37,6 +37,8 @@ export async function refreshCurrentUser() {
             username: currentUser.username,
             email: currentUser.email || null,
             email_verified: Boolean(currentUser.email_verified),
+            has_password: currentUser.has_password !== false,
+            google_linked: Boolean(currentUser.google_linked),
             karma: currentUser.karma,
             coins: currentUser.coins,
             avatar_url: currentUser.avatar_url

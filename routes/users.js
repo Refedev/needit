@@ -488,7 +488,8 @@ router.get('/me/export', authenticateToken, async (req, res, next) => {
     try {
         const [userRes, postsRes, commentsRes, savedRes, commRes, awardsRes, invRes, feedsRes] = await Promise.all([
             pool.query(
-                `SELECT id, username, email, email_verified, bio, avatar_url, karma, post_karma, comment_karma, coins, notif_prefs, created_at
+                `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
+                        bio, avatar_url, karma, post_karma, comment_karma, coins, notif_prefs, created_at
                  FROM users WHERE id = $1`,
                 [userId]
             ),

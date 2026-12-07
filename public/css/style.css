@@ -1752,3 +1752,44 @@ h1, h2, h3, h4, h5, h6, .brand-logo, .post-title-link a {
     border-bottom: 1px solid var(--karma-border);
     color: var(--karma-text);
 }
+
+.auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: var(--border-color);
+}
+
+.btn-google {
+    background-color: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-main);
+    box-shadow: var(--card-shadow);
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-google:hover,
+.btn-google:focus-visible {
+    background-color: var(--surface-subtle);
+    border-color: var(--primary-color);
+    color: var(--text-main);
+}
+
+.btn-google.disabled,
+.btn-google[aria-disabled="true"] {
+    opacity: 0.65;
+    cursor: not-allowed;
+    pointer-events: auto;
+}

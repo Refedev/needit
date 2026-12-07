@@ -154,6 +154,7 @@
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                 <h6 class="fw-bold small mb-0">E-posta &amp; Doğrulama</h6>
                                 <div class="d-flex align-items-center gap-2">
+                                    <span id="profileGoogleBadge" class="badge rounded-pill bg-soft text-muted border d-none"><i class="bi bi-google me-1" aria-hidden="true"></i>Google bağlı</span>
                                     <span id="profileEmailStatusBadge" class="badge rounded-pill bg-soft text-muted border">Eklenmedi</span>
                                     <button type="button" id="profileResendVerifyBtn" class="btn btn-link btn-sm p-0 text-decoration-none d-none">Tekrar Gönder</button>
                                 </div>
@@ -170,16 +171,17 @@
                         </form>
                         <hr>
                         <form id="changePasswordForm">
-                            <h6 class="fw-bold small mb-2">Şifre Değiştir</h6>
+                            <h6 id="changePasswordTitle" class="fw-bold small mb-2">Şifre Değiştir</h6>
+                            <p id="googleNoPasswordHint" class="text-muted small mb-2 d-none">Google ile giriş yapıyorsunuz. Şifre ile giriş, e-posta değişikliği veya hesap silme için buradan bir şifre oluşturabilirsiniz.</p>
                             <div class="row g-2 mb-2">
-                                <div class="col-md-6">
+                                <div id="currentPasswordWrap" class="col-md-6">
                                     <input type="password" id="currentPasswordInput" class="form-control bg-soft" placeholder="Mevcut şifre" required>
                                 </div>
                                 <div class="col-md-6">
                                     <input type="password" id="newPasswordInput" class="form-control bg-soft" placeholder="Yeni şifre (min 6 karakter)" minlength="6" required>
                                 </div>
                             </div>
-                            <button type="submit" class="btn btn-soft btn-sm rounded-pill px-4">Şifreyi Güncelle</button>
+                            <button type="submit" id="changePasswordSubmitBtn" class="btn btn-soft btn-sm rounded-pill px-4">Şifreyi Güncelle</button>
                         </form>
                     </div>
 

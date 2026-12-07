@@ -50,8 +50,26 @@ function clearAuthCookies(res, { isProd = false } = {}) {
     appendSetCookie(res, `needit_refresh=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0${secFlag}`);
 }
 
+function setOAuthStateCookie(res, token, { isProd = false } = {}) {
+    const secFlag = isProd ? '; Secure' : '';
+    appendSetCookie(
+        res,
+        `needit_oauth_state=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${secFlag}`
+    );
+}
+
+function clearOAuthStateCookie(res, { isProd = false } = {}) {
+    const secFlag = isProd ? '; Secure' : '';
+    appendSetCookie(
+        res,
+        `needit_oauth_state=; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=0${secFlag}`
+    );
+}
+
 module.exports = {
     parseCookies,
     setAuthCookies,
-    clearAuthCookies
+    clearAuthCookies,
+    setOAuthStateCookie,
+    clearOAuthStateCookie
 };

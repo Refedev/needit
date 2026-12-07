@@ -10,8 +10,17 @@ const { uploadSingleAvatar, uploadBufferToCloudinary, deleteFromCloudinary } = r
 const { authenticateToken } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { validateAvatarUrl } = require('../utils/sanitize');
-const { setAuthCookies, clearAuthCookies, parseCookies } = require('../utils/cookies');
+const { setAuthCookies, clearAuthCookies, parseCookies, setOAuthStateCookie, clearOAuthStateCookie } = require('../utils/cookies');
 const { sendVerificationEmail, sendPasswordResetEmail, isEmailConfigured } = require('../utils/email');
+const {
+    getGoogleConfig,
+    isGoogleConfigured,
+    sanitizeNextPath,
+    sanitizeGoogleAvatarUrl,
+    buildGoogleAuthUrl,
+    exchangeGoogleCode,
+    generateUniqueUsername
+} = require('../utils/googleOAuth');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -19,6 +28,12 @@ const router = express.Router();
 function resolveBaseUrl(req) {
     if (APP_BASE_URL) return APP_BASE_URL;
     return `${req.protocol}://${req.get('host')}`;
+}
+
+function resolveGoogleCallbackUrl(req) {
+    const cfg = getGoogleConfig();
+    if (cfg.callbackUrl) return cfg.callbackUrl;
+    return `${resolveBaseUrl(req)}/api/auth/google/callback`;
 }
 
 async function createEmailToken(db, { userId, email, purpose, ttlHours }) {
@@ -152,7 +167,7 @@ const loginSchema = z.object({
 });
 
 const changePasswordSchema = z.object({
-    currentPassword: z.string().min(1, 'Mevcut şifre gereklidir.'),
+    currentPassword: z.string().optional().default(''),
     newPassword: z
         .string()
         .min(6, 'Yeni şifre en az 6 karakter olmalıdır.')
@@ -170,6 +185,203 @@ const notifPrefsSchema = z.object({
 
 const deleteAccountSchema = z.object({
     password: z.string().min(1, 'Hesabı silmek için şifrenizi girmelisiniz.')
+});
+
+router.get('/providers', (_req, res) => {
+    res.json({
+        google: isGoogleConfigured(),
+        emailVerification: isEmailConfigured(),
+        isDev: NODE_ENV !== 'production'
+    });
+});
+
+router.get('/google', (req, res) => {
+    if (!isGoogleConfigured()) {
+        return res.redirect(302, '/login?oauth_error=not_configured');
+    }
+
+    const cfg = getGoogleConfig();
+    const safeNext = sanitizeNextPath(req.query.next);
+    const state = crypto.randomBytes(24).toString('hex');
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+
+    const stateToken = jwt.sign(
+        { purpose: 'google_oauth', state, codeVerifier, next: safeNext },
+        JWT_SECRET,
+        { expiresIn: '10m' }
+    );
+
+    setOAuthStateCookie(res, stateToken, { isProd: NODE_ENV === 'production' });
+    const authUrl = buildGoogleAuthUrl({
+        clientId: cfg.clientId,
+        redirectUri: resolveGoogleCallbackUrl(req),
+        state,
+        codeChallenge
+    });
+    res.redirect(302, authUrl);
+});
+
+router.get('/google/callback', async (req, res) => {
+    const isProd = NODE_ENV === 'production';
+    clearOAuthStateCookie(res, { isProd });
+
+    if (req.query.error) {
+        return res.redirect(302, '/login?oauth_error=cancelled');
+    }
+    if (!isGoogleConfigured()) {
+        return res.redirect(302, '/login?oauth_error=not_configured');
+    }
+
+    const cookies = parseCookies(req.headers?.cookie);
+    const stateCookie = cookies.needit_oauth_state;
+    let payload = null;
+    if (stateCookie) {
+        try {
+            payload = jwt.verify(stateCookie, JWT_SECRET);
+        } catch {
+            payload = null;
+        }
+    }
+
+    const queryState = typeof req.query.state === 'string' ? req.query.state : '';
+    const stateValid = Boolean(
+        payload &&
+        payload.purpose === 'google_oauth' &&
+        typeof payload.state === 'string' &&
+        typeof payload.codeVerifier === 'string' &&
+        queryState.length === payload.state.length &&
+        queryState.length > 0 &&
+        crypto.timingSafeEqual(Buffer.from(queryState), Buffer.from(payload.state))
+    );
+
+    if (!stateValid) {
+        return res.redirect(302, '/login?oauth_error=invalid_state');
+    }
+
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    if (!code || code.length > 2048) {
+        return res.redirect(302, '/login?oauth_error=failed');
+    }
+
+    const cfg = getGoogleConfig();
+    let profile;
+    try {
+        profile = await exchangeGoogleCode({
+            code,
+            codeVerifier: payload.codeVerifier,
+            redirectUri: resolveGoogleCallbackUrl(req),
+            clientId: cfg.clientId,
+            clientSecret: cfg.clientSecret
+        });
+    } catch {
+        return res.redirect(302, '/login?oauth_error=failed');
+    }
+
+    const sub = typeof profile?.sub === 'string' ? profile.sub.trim() : '';
+    const email = typeof profile?.email === 'string' ? profile.email.trim().toLowerCase() : '';
+    if (!sub || sub.length > 255 || !email || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.redirect(302, '/login?oauth_error=failed');
+    }
+
+    if (profile?.email_verified !== true) {
+        return res.redirect(302, '/login?oauth_error=unverified_google_email');
+    }
+
+    const safeAvatar = sanitizeGoogleAvatarUrl(profile.picture);
+
+    let user = null;
+    let errorRedirect = null;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        const byGoogle = await client.query(
+            'SELECT id, username, avatar_url FROM users WHERE google_id = $1 FOR UPDATE',
+            [sub]
+        );
+        if (byGoogle.rows[0]) {
+            user = byGoogle.rows[0];
+            if (!user.avatar_url && safeAvatar) {
+                await client.query('UPDATE users SET avatar_url = $1 WHERE id = $2', [safeAvatar, user.id]);
+            }
+        } else {
+            const byEmail = await client.query(
+                'SELECT id, username, email_verified, google_id, avatar_url FROM users WHERE LOWER(email) = LOWER($1) FOR UPDATE',
+                [email]
+            );
+            const existing = byEmail.rows[0];
+            if (existing) {
+                if (!existing.email_verified) {
+                    errorRedirect = 'unverified_account';
+                } else if (existing.google_id && existing.google_id !== sub) {
+                    errorRedirect = 'account_conflict';
+                } else {
+                    const updated = await client.query(
+                        `UPDATE users
+                         SET google_id = $1, avatar_url = COALESCE(avatar_url, $2)
+                         WHERE id = $3
+                         RETURNING id, username`,
+                        [sub, safeAvatar, existing.id]
+                    );
+                    user = updated.rows[0];
+                }
+            } else {
+                const randomHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+                for (let attempt = 0; attempt < 3; attempt += 1) {
+                    const candidateUsername = await generateUniqueUsername(client, {
+                        email,
+                        givenName: profile.given_name,
+                        name: profile.name
+                    });
+                    try {
+                        const created = await client.query(
+                            `INSERT INTO users (username, password, email, email_verified, email_verified_at, google_id, has_password, avatar_url)
+                             VALUES ($1, $2, $3, TRUE, NOW(), $4, FALSE, $5)
+                             RETURNING id, username`,
+                            [candidateUsername, randomHash, email, sub, safeAvatar]
+                        );
+                        user = created.rows[0];
+                        break;
+                    } catch (insertErr) {
+                        if (insertErr && insertErr.code === '23505' && attempt < 2) {
+                            continue;
+                        }
+                        throw insertErr;
+                    }
+                }
+            }
+        }
+
+        if (errorRedirect || !user) {
+            await client.query('ROLLBACK');
+        } else {
+            await client.query('COMMIT');
+        }
+    } catch {
+        await client.query('ROLLBACK').catch(() => {});
+        errorRedirect = errorRedirect || 'failed';
+    } finally {
+        client.release();
+    }
+
+    if (errorRedirect || !user) {
+        return res.redirect(302, `/login?oauth_error=${errorRedirect || 'failed'}`);
+    }
+
+    try {
+        const accessToken = jwt.sign(
+            { id: user.id, username: user.username },
+            JWT_SECRET,
+            { expiresIn: '7d' }
+        );
+        const refreshToken = await createRefreshToken(user.id);
+        setAuthCookies(res, { accessToken, refreshToken, isProd });
+        const nextUrl = sanitizeNextPath(payload.next);
+        return res.redirect(302, `/login?oauth=success&next=${encodeURIComponent(nextUrl)}`);
+    } catch {
+        return res.redirect(302, '/login?oauth_error=failed');
+    }
 });
 
 router.post('/register', validate({ body: registerSchema }), async (req, res, next) => {
@@ -237,7 +449,8 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     const { username, password } = req.validated.body;
     try {
         const result = await pool.query(
-            `SELECT id, username, email, email_verified, password, karma, post_karma, comment_karma, coins, avatar_url
+            `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
+                    password, karma, post_karma, comment_karma, coins, avatar_url
              FROM users
              WHERE username = $1 OR LOWER(email) = LOWER($1)`,
             [username]
@@ -272,6 +485,8 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
                 username: user.username,
                 email: user.email || null,
                 email_verified: Boolean(user.email_verified),
+                has_password: user.has_password !== false,
+                google_linked: Boolean(user.google_linked),
                 karma: user.karma,
                 post_karma: user.post_karma,
                 comment_karma: user.comment_karma,
@@ -295,7 +510,8 @@ router.post('/refresh', async (req, res, next) => {
     try {
         const rowRes = await pool.query(
             `SELECT rt.id AS refresh_id, rt.user_id, rt.revoked_at, rt.expires_at,
-                    u.id, u.username, u.email, u.email_verified, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
+                    u.id, u.username, u.email, u.email_verified, u.has_password, (u.google_id IS NOT NULL) AS google_linked,
+                    u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
              FROM refresh_tokens rt
              JOIN users u ON u.id = rt.user_id
              WHERE rt.token_hash = $1`,
@@ -327,6 +543,8 @@ router.post('/refresh', async (req, res, next) => {
                 username: row.username,
                 email: row.email || null,
                 email_verified: Boolean(row.email_verified),
+                has_password: row.has_password !== false,
+                google_linked: Boolean(row.google_linked),
                 karma: row.karma,
                 post_karma: row.post_karma,
                 comment_karma: row.comment_karma,
@@ -402,7 +620,9 @@ router.delete('/me', authenticateToken, validate({ body: deleteAccountSchema }),
 router.get('/me', authenticateToken, async (req, res, next) => {
     try {
         const result = await pool.query(
-            'SELECT id, username, email, email_verified, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at FROM users WHERE id = $1',
+            `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
+                    karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at
+             FROM users WHERE id = $1`,
             [req.user.id]
         );
         const user = result.rows[0];
@@ -420,6 +640,8 @@ router.get('/me', authenticateToken, async (req, res, next) => {
             ...user,
             email: user.email || null,
             email_verified: Boolean(user.email_verified),
+            has_password: user.has_password !== false,
+            google_linked: Boolean(user.google_linked),
             exclusiveAwards
         });
     } catch (err) {
@@ -621,7 +843,7 @@ router.post('/reset-password', validate({ body: resetPasswordSchema }), async (r
         }
 
         const hashed = await bcrypt.hash(newPassword, 10);
-        await client.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, tok.user_id]);
+        await client.query('UPDATE users SET password = $1, has_password = TRUE WHERE id = $2', [hashed, tok.user_id]);
         await client.query('UPDATE email_tokens SET used_at = NOW() WHERE id = $1', [tok.id]);
         await client.query(
             'UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
@@ -645,20 +867,29 @@ router.post('/reset-password', validate({ body: resetPasswordSchema }), async (r
 router.put('/password', authenticateToken, validate({ body: changePasswordSchema }), async (req, res, next) => {
     const { currentPassword, newPassword } = req.validated.body;
     try {
-        const result = await pool.query('SELECT password FROM users WHERE id = $1', [req.user.id]);
+        const result = await pool.query('SELECT password, has_password FROM users WHERE id = $1', [req.user.id]);
         const user = result.rows[0];
         if (!user) {
             return next(new AppError(401, 'Kullanıcı bulunamadı.'));
         }
 
-        const valid = await bcrypt.compare(currentPassword, user.password);
-        if (!valid) {
-            return next(new AppError(400, 'Mevcut şifre hatalı.'));
+        const requiresCurrent = user.has_password !== false;
+        if (requiresCurrent) {
+            if (!currentPassword) {
+                return next(new AppError(400, 'Mevcut şifre gereklidir.'));
+            }
+            const valid = await bcrypt.compare(currentPassword, user.password);
+            if (!valid) {
+                return next(new AppError(400, 'Mevcut şifre hatalı.'));
+            }
         }
 
         const hashed = await bcrypt.hash(newPassword, 10);
-        await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashed, req.user.id]);
-        res.json({ message: 'Şifreniz güncellendi.' });
+        await pool.query('UPDATE users SET password = $1, has_password = TRUE WHERE id = $2', [hashed, req.user.id]);
+        res.json({
+            message: requiresCurrent ? 'Şifreniz güncellendi.' : 'Şifreniz oluşturuldu.',
+            has_password: true
+        });
     } catch (err) {
         next(err);
     }

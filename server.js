@@ -84,6 +84,8 @@ if (NODE_ENV !== 'test') {
     app.use('/api/auth/forgot-password', authLimiter);
     app.use('/api/auth/reset-password', authLimiter);
     app.use('/api/auth/resend-verification', authLimiter);
+    app.use('/api/auth/google', authLimiter);
+    app.use('/api/auth/google/callback', authLimiter);
 }
 
 // Static assets & DOMPurify vendor script
