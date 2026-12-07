@@ -299,4 +299,36 @@ describe('Needit Platform v2 Features Tests', () => {
         assert.match(notFoundPage.headers['content-type'], /html/i);
         assert.match(notFoundPage.text, /Aradığın sayfa bulunamadı/i);
     });
+
+    it('stores and returns UTC TIMESTAMPTZ timestamps on new posts without timezone drift', async () => {
+        const { pool } = require('../db/database');
+        const colRes = await pool.query(`
+            SELECT table_name, data_type
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND column_name = 'created_at'
+              AND table_name IN ('users', 'posts', 'comments', 'votes', 'messages', 'post_awards', 'user_exclusive_awards')
+        `);
+        assert.equal(colRes.rows.length, 7);
+        for (const row of colRes.rows) {
+            assert.equal(row.data_type, 'timestamp with time zone', `${row.table_name}.created_at must be TIMESTAMPTZ`);
+        }
+
+        const beforeMs = Date.now();
+        const created = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${adminUser.token}`)
+            .send({
+                title: 'Zaman Dilimi Doğrulama Testi',
+                community_id: commId,
+                content: '<p>UTC zaman damgası testi</p>'
+            });
+        assert.equal(created.status, 201);
+
+        const fetched = await request(app).get(`/api/posts/${created.body.id}`);
+        assert.equal(fetched.status, 200);
+        assert.match(fetched.body.created_at, /Z$/);
+        const postMs = new Date(fetched.body.created_at).getTime();
+        assert.ok(Math.abs(postMs - beforeMs) < 15000, `Unexpected timestamp drift: ${postMs - beforeMs}ms`);
+    });
 });

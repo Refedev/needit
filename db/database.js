@@ -1,7 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const { DATABASE_URL, NODE_ENV, DEV_IN_MEMORY_DB } = require('../config/env');
+
+// Interpret any legacy naive TIMESTAMP (without time zone, OID 1114) as UTC instead of local OS timezone.
+types.setTypeParser(types.builtins.TIMESTAMP, (val) => {
+    if (!val) return null;
+    const normalized = val.includes('T') ? val : val.replace(' ', 'T');
+    const hasTz = /[zZ]|[+-]\d{2}(:?\d{2})?$/.test(normalized);
+    return new Date(hasTz ? normalized : `${normalized}Z`);
+});
 
 let activeBackend = null;
 let initPromise = null;

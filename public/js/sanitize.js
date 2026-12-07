@@ -68,8 +68,19 @@ export function parseMedia(post) {
         .filter(Boolean);
 }
 
+export function parseDateSafe(dateInput) {
+    if (dateInput instanceof Date) return dateInput;
+    if (typeof dateInput === 'string') {
+        const trimmed = dateInput.trim();
+        if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+            return new Date(`${trimmed.replace(' ', 'T')}Z`);
+        }
+    }
+    return new Date(dateInput);
+}
+
 export function formatRelativeTime(dateInput) {
-    const date = new Date(dateInput);
+    const date = parseDateSafe(dateInput);
     const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
     if (Number.isNaN(diffSec) || diffSec < 0) return 'Az önce';
     if (diffSec < 60) return 'Az önce';
@@ -92,5 +103,5 @@ export function renderIcon(iconClass, extraClass = '') {
 
 
 export function formatFullDate(dateInput) {
-    return new Date(dateInput).toLocaleString('tr-TR');
+    return parseDateSafe(dateInput).toLocaleString('tr-TR');
 }
