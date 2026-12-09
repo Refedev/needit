@@ -8,8 +8,11 @@ import {
     renderPollHtml,
     renderCrosspostHtml,
     renderLinkPreviewHtml,
-    renderFlagBadges
+    renderFlagBadges,
+    estimateReadingMinutes,
+    shareUrlWithFallback
 } from '../postCard.js';
+import { getNsfwMode } from '../theme.js';
 import { escapeHtml, sanitizeRichHtml, safeUrl, formatFullDate, formatRelativeTime, renderIcon } from '../sanitize.js';
 import { showToast } from '../toast.js';
 import { parsePostIdFromLocation, communityUrl, profileUrl, postUrl } from '../routes.js';
@@ -97,7 +100,7 @@ function renderCommentNode(c, depth = 0) {
         : '[engellenen kullanıcı yorumu]';
 
     return `
-    <div class="comment-thread-node ${depth > 0 ? 'ms-3 ms-md-4 ps-3 comment-thread-line' : ''}" data-comment-id="${c.id}">
+    <div class="comment-thread-node ${depth > 0 ? 'ms-3 ms-md-4 ps-3 comment-thread-line' : ''}" id="comment-${c.id}" data-comment-id="${c.id}">
         <div class="comment-item ${isDeleted || isBlocked ? 'comment-deleted' : ''}">
             <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                 <div class="d-flex align-items-center gap-2">
@@ -147,6 +150,9 @@ function renderCommentNode(c, depth = 0) {
                            <button type="button" class="action-pill action-pill-sm" data-comment-action="reply" data-comment-id="${c.id}">
                                <i class="bi bi-reply"></i><span>Yanıtla</span>
                            </button>` : ''}
+                           <button type="button" class="action-pill action-pill-sm" data-comment-action="permalink" data-comment-id="${c.id}" title="Yorum bağlantısını kopyala">
+                               <i class="bi bi-link-45deg" aria-hidden="true"></i><span>Bağlantı</span>
+                           </button>
                        </div>
                        <div class="reply-box mt-2 d-none" id="reply-box-${c.id}">
                            <form class="reply-form d-flex gap-2" data-parent-id="${c.id}">
@@ -177,9 +183,75 @@ async function loadComments() {
         const tree = buildCommentTree(flat);
         list.innerHTML = tree.map((node) => renderCommentNode(node, 0)).join('');
         ensureNextThreadButton(tree.length >= 3);
+        applyCommentSearchFilter();
+        highlightTargetComment();
     } catch {
         list.innerHTML = '<div class="alert alert-danger">Yorumlar yüklenemedi.</div>';
     }
+}
+
+function initReadingProgressBar() {
+    let bar = document.getElementById('readingProgressBar');
+    if (!bar) {
+        document.body.insertAdjacentHTML('afterbegin', '<div id="readingProgressBar" class="reading-progress-bar" aria-hidden="true"></div>');
+        bar = document.getElementById('readingProgressBar');
+    }
+    const update = () => {
+        if (!bar) return;
+        const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (window.scrollY / maxScroll) * 100)) : 0;
+        bar.style.width = `${pct.toFixed(1)}%`;
+    };
+    if (!window.__needitReadingProgressBound) {
+        window.__needitReadingProgressBound = true;
+        window.addEventListener('scroll', update, { passive: true });
+        window.addEventListener('resize', update, { passive: true });
+    }
+    update();
+}
+
+function applyCommentSearchFilter() {
+    const input = document.getElementById('commentSearchInput');
+    const list = document.getElementById('comments-list');
+    const emptyEl = document.getElementById('commentSearchEmpty');
+    if (!list) return;
+    const q = (input?.value || '').trim().toLowerCase();
+    const nodes = Array.from(list.querySelectorAll('.comment-thread-node'));
+    if (!nodes.length) {
+        emptyEl?.classList.add('d-none');
+        return;
+    }
+    if (!q) {
+        nodes.forEach((n) => n.classList.remove('d-none'));
+        emptyEl?.classList.add('d-none');
+        return;
+    }
+
+    let visibleCount = 0;
+    nodes.forEach((n) => n.classList.add('d-none'));
+    nodes.forEach((n) => {
+        const text = (n.querySelector('.comment-item')?.textContent || '').toLowerCase();
+        if (text.includes(q)) {
+            visibleCount += 1;
+            let cur = n;
+            while (cur && cur.classList && cur.classList.contains('comment-thread-node')) {
+                cur.classList.remove('d-none');
+                cur = cur.parentElement?.closest('.comment-thread-node');
+            }
+        }
+    });
+    emptyEl?.classList.toggle('d-none', visibleCount > 0);
+}
+
+function highlightTargetComment() {
+    const m = window.location.hash.match(/^#comment-(\d+)$/);
+    if (!m) return;
+    const target = document.getElementById(`comment-${m[1]}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const item = target.querySelector('.comment-item') || target;
+    item.classList.add('comment-permalink-highlight');
+    setTimeout(() => item.classList.remove('comment-permalink-highlight'), 2600);
 }
 
 function ensureNextThreadButton(visible) {
@@ -237,6 +309,9 @@ async function loadPost() {
         const voteStateClass = post.user_vote === 1 ? 'is-upvoted' : (post.user_vote === -1 ? 'is-downvoted' : '');
         const savedIconClass = post.is_saved ? 'bi-bookmark-fill' : 'bi-bookmark';
         const savedPillClass = post.is_saved ? 'is-saved' : '';
+        const followIconClass = post.is_following ? 'bi-bell-fill' : 'bi-bell';
+        const followPillClass = post.is_following ? 'is-following' : '';
+        const followLabel = post.is_following ? 'Takip Ediliyor' : 'Takip Et';
 
         const removedBanner = post.is_removed
             ? `<div class="alert alert-warning mx-3 mb-2 small"><i class="bi bi-shield-exclamation me-1"></i>Bu gönderi moderatör tarafından kaldırılmıştır. (${escapeHtml(post.removed_reason || '')})</div>`
@@ -254,7 +329,9 @@ async function loadPost() {
             ${renderMediaGallery(post, { isDetail: true })}
         `;
 
-        const needsBlur = post.is_nsfw || post.is_spoiler;
+        const needsBlur = (post.is_nsfw && getNsfwMode() !== 'show') || post.is_spoiler;
+        const readMinutes = estimateReadingMinutes(post.content);
+        const readTimeSpan = readMinutes > 0 ? `<span>&middot; ~${readMinutes} dk okuma</span>` : '';
         const wrappedDetailBody = needsBlur
             ? `<div class="spoiler-wrap" data-spoiler-wrap="${post.id}">
                    <div class="spoiler-blur">${detailBody}</div>
@@ -278,7 +355,7 @@ async function loadPost() {
                             <a href="${profileUrl(post.username)}" class="username text-decoration-none">u/${escapeHtml(post.username)}</a>
                             <span class="karma-pill ms-2">${post.user_karma} Karma</span>
                         </div>
-                        <span class="time" title="${formatFullDate(post.created_at)}">${formatFullDate(post.created_at)} ${editedHtml}</span>
+                        <span class="time" title="${formatFullDate(post.created_at)}">${formatFullDate(post.created_at)} ${editedHtml} ${readTimeSpan}</span>
                     </div>
                 </div>
                 <div class="dropdown">
@@ -319,6 +396,9 @@ async function loadPost() {
                 <button type="button" class="action-pill action-pill-award" id="openAwardModalBtn">
                     <i class="bi bi-gift"></i><span>Ödül Ver</span>
                 </button>
+                <button type="button" class="action-pill ${followPillClass}" id="followSinglePostBtn" title="${post.is_following ? 'Yeni yorum bildirimlerini kapat' : 'Yeni yorumlarda bildirim al'}" aria-label="Gönderiyi Takip Et">
+                    <i class="bi ${followIconClass}"></i><span>${followLabel}</span>
+                </button>
                 <button type="button" class="icon-pill ${savedPillClass}" id="saveSinglePostBtn" title="Kaydet" aria-label="Kaydet">
                     <i class="bi ${savedIconClass}"></i>
                 </button>
@@ -334,12 +414,15 @@ async function loadPost() {
             <div class="card-body p-3 p-md-4">
                 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                     <h5 class="fw-bold mb-0">Yorumlar (${post.comment_count || 0})</h5>
-                    <select id="commentSortSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft">
-                        <option value="best">En İyi</option>
-                        <option value="new">En Yeni</option>
-                        <option value="old">En Eski</option>
-                        <option value="controversial">Tartışmalı</option>
-                    </select>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <input type="search" id="commentSearchInput" class="form-control form-control-sm rounded-pill bg-soft" style="max-width: 210px;" placeholder="Yorumlarda ara...">
+                        <select id="commentSortSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft">
+                            <option value="best">En İyi</option>
+                            <option value="new">En Yeni</option>
+                            <option value="old">En Eski</option>
+                            <option value="controversial">Tartışmalı</option>
+                        </select>
+                    </div>
                 </div>
 
                 ${lockedBanner}
@@ -377,6 +460,7 @@ async function loadPost() {
                     <span id="liveCommentsText">Yeni yorum var — Göster</span>
                 </button>
 
+                <div id="commentSearchEmpty" class="text-center text-muted small py-3 d-none">Aramanızla eşleşen yorum bulunamadı.</div>
                 <div id="comments-list">
                     <div class="text-center text-muted small py-3">Yorumlar yükleniyor...</div>
                 </div>
@@ -385,6 +469,7 @@ async function loadPost() {
 
         bindLightboxDelegation(container);
         bindPostDetailHandlers();
+        initReadingProgressBar();
         emitSocketEvent('join_post', Number(postId));
         window.addEventListener('pagehide', () => emitSocketEvent('leave_post', Number(postId)));
         document.getElementById('liveCommentsBanner')?.addEventListener('click', () => loadComments());
@@ -458,6 +543,41 @@ function bindPostDetailHandlers() {
     document.getElementById('singleUpvoteBtn')?.addEventListener('click', () => handleVote(1));
     document.getElementById('singleDownvoteBtn')?.addEventListener('click', () => handleVote(-1));
 
+    const applySingleFollowUi = (btn, following) => {
+        if (!btn) return;
+        btn.classList.toggle('is-following', Boolean(following));
+        btn.title = following ? 'Yeni yorum bildirimlerini kapat' : 'Yeni yorumlarda bildirim al';
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = following ? 'bi bi-bell-fill' : 'bi bi-bell';
+        const label = btn.querySelector('span');
+        if (label) label.textContent = following ? 'Takip Ediliyor' : 'Takip Et';
+    };
+
+    document.getElementById('followSinglePostBtn')?.addEventListener('click', async (e) => {
+        if (!requireAuthOrRedirect()) return;
+        const btn = e.currentTarget;
+        if (btn.dataset.busy === '1') return;
+        const wasFollowing = btn.classList.contains('is-following');
+        btn.dataset.busy = '1';
+        applySingleFollowUi(btn, !wasFollowing);
+        try {
+            const res = await apiFetch(`/posts/${postId}/follow`, { method: 'POST' });
+            applySingleFollowUi(btn, Boolean(res.following));
+            if (currentPost) currentPost.is_following = Boolean(res.following);
+            showToast(
+                res.following
+                    ? 'Gönderi takip edildi. Yeni yorumlarda bildirim alacaksın.'
+                    : 'Gönderi takibi bırakıldı.',
+                res.following ? 'success' : 'info'
+            );
+        } catch (err) {
+            applySingleFollowUi(btn, wasFollowing);
+            showToast(err.message || 'İşlem başarısız.', 'danger');
+        } finally {
+            delete btn.dataset.busy;
+        }
+    });
+
     const applySingleSaveUi = (btn, saved) => {
         if (!btn) return;
         btn.classList.toggle('is-saved', Boolean(saved));
@@ -501,12 +621,7 @@ function bindPostDetailHandlers() {
 
     document.getElementById('shareSinglePostBtn')?.addEventListener('click', async () => {
         const canonical = currentPost ? `${window.location.origin}${postUrl(currentPost)}` : window.location.href;
-        try {
-            await navigator.clipboard.writeText(canonical);
-            showToast('Bağlantı kopyalandı!', 'success');
-        } catch {
-            showToast(canonical, 'info');
-        }
+        await shareUrlWithFallback({ title: currentPost?.title || 'Needit', url: canonical });
     });
 
     document.getElementById('reportSinglePostBtn')?.addEventListener('click', () => openReportModal('post', Number(postId)));
@@ -568,10 +683,45 @@ function bindPostDetailHandlers() {
         loadComments();
     });
 
+    document.getElementById('commentSearchInput')?.addEventListener('input', applyCommentSearchFilter);
+
     const topCommentForm = document.getElementById('topCommentForm');
     const commentInputEl = document.getElementById('comment-input');
     const commentPreviewEl = document.getElementById('commentPreviewBox');
     const mentionAcEl = document.getElementById('mentionAcMenu');
+    const commentDraftKey = `needit_comment_draft_${postId}`;
+    let commentDraftTimer = null;
+
+    if (commentInputEl) {
+        try {
+            const savedDraft = localStorage.getItem(commentDraftKey);
+            if (savedDraft && !commentInputEl.value) {
+                commentInputEl.value = savedDraft;
+            }
+        } catch {
+            // ignore storage errors
+        }
+        commentInputEl.addEventListener('input', () => {
+            clearTimeout(commentDraftTimer);
+            commentDraftTimer = setTimeout(() => {
+                try {
+                    if (commentInputEl.value.trim()) {
+                        localStorage.setItem(commentDraftKey, commentInputEl.value);
+                    } else {
+                        localStorage.removeItem(commentDraftKey);
+                    }
+                } catch {
+                    // ignore
+                }
+            }, 300);
+        });
+        commentInputEl.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                topCommentForm?.requestSubmit();
+            }
+        });
+    }
 
     const applyMdFormat = (kind) => {
         if (!commentInputEl) return;
@@ -732,6 +882,11 @@ function bindPostDetailHandlers() {
         try {
             await apiFetch(`/comments/${postId}`, { method: 'POST', body: formData });
             input.value = '';
+            try {
+                localStorage.removeItem(commentDraftKey);
+            } catch {
+                // ignore
+            }
             if (commentPreviewEl) {
                 commentPreviewEl.innerHTML = '';
                 topCommentForm.querySelector('[data-comment-tab="write"]')?.click();
@@ -746,12 +901,30 @@ function bindPostDetailHandlers() {
     });
 
     const commentsList = document.getElementById('comments-list');
+    commentsList?.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            const form = e.target.closest('form');
+            if (form) {
+                e.preventDefault();
+                form.requestSubmit();
+            }
+        }
+    });
+
     commentsList?.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-comment-action]');
         if (!btn) return;
 
         const action = btn.dataset.commentAction;
         const cid = Number(btn.dataset.commentId);
+
+        if (action === 'permalink') {
+            const canonical = currentPost
+                ? `${window.location.origin}${postUrl(currentPost)}#comment-${cid}`
+                : `${window.location.origin}/comments/${postId}#comment-${cid}`;
+            await shareUrlWithFallback({ title: currentPost?.title || 'Needit Yorumu', url: canonical });
+            return;
+        }
 
         if (action === 'expand-branch') {
             try {

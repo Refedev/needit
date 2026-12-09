@@ -7,7 +7,7 @@ const { pool } = require('../db/database');
 const { JWT_SECRET, NODE_ENV, TURNSTILE_SECRET_KEY, APP_BASE_URL } = require('../config/env');
 const { AWARD_CATALOG } = require('../config/awards');
 const { uploadSingleAvatar, uploadBufferToCloudinary, deleteFromCloudinary } = require('../config/cloudinary');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, optionalAuth } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { validateAvatarUrl } = require('../utils/sanitize');
 const { setAuthCookies, clearAuthCookies, parseCookies, setOAuthStateCookie, clearOAuthStateCookie } = require('../utils/cookies');
@@ -73,7 +73,8 @@ const DEFAULT_NOTIF_PREFS = {
     reply: true,
     award: true,
     follow: true,
-    mention: true
+    mention: true,
+    dm: true
 };
 
 function parseNotifPrefs(raw) {
@@ -180,7 +181,34 @@ const notifPrefsSchema = z.object({
     reply: z.boolean().optional(),
     award: z.boolean().optional(),
     follow: z.boolean().optional(),
-    mention: z.boolean().optional()
+    mention: z.boolean().optional(),
+    dm: z.boolean().optional()
+});
+
+const RESERVED_USERNAMES = new Set([
+    'admin', 'administrator', 'root', 'system', 'support', 'needit',
+    'moderator', 'mod', 'staff', 'official', 'me', 'login', 'register',
+    'welcome', 'submit', 'search', 'api', 'settings', 'help'
+]);
+
+const onboardingSchema = z.object({
+    username: z
+        .string()
+        .trim()
+        .min(3, 'Kullanıcı adı en az 3 karakter olmalıdır.')
+        .max(24, 'Kullanıcı adı en fazla 24 karakter olabilir.')
+        .regex(/^[a-zA-Z0-9_]+$/, 'Kullanıcı adı yalnızca harf, rakam ve alt çizgi (_) içerebilir.'),
+    bio: z
+        .string()
+        .trim()
+        .max(300, 'Biyografi en fazla 300 karakter olabilir.')
+        .optional()
+        .default(''),
+    communities: z
+        .array(z.string().trim().toLowerCase().regex(/^[a-z0-9_]{2,32}$/))
+        .max(15)
+        .optional()
+        .default([])
 });
 
 const deleteAccountSchema = z.object({
@@ -188,6 +216,7 @@ const deleteAccountSchema = z.object({
 });
 
 router.get('/providers', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
     res.json({
         google: isGoogleConfigured(),
         emailVerification: isEmailConfigured(),
@@ -336,8 +365,8 @@ router.get('/google/callback', async (req, res) => {
                     });
                     try {
                         const created = await client.query(
-                            `INSERT INTO users (username, password, email, email_verified, email_verified_at, google_id, has_password, avatar_url)
-                             VALUES ($1, $2, $3, TRUE, NOW(), $4, FALSE, $5)
+                            `INSERT INTO users (username, password, email, email_verified, email_verified_at, google_id, has_password, avatar_url, onboarding_completed)
+                             VALUES ($1, $2, $3, TRUE, NOW(), $4, FALSE, $5, FALSE)
                              RETURNING id, username`,
                             [candidateUsername, randomHash, email, sub, safeAvatar]
                         );
@@ -450,7 +479,7 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     try {
         const result = await pool.query(
             `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
-                    password, karma, post_karma, comment_karma, coins, avatar_url
+                    onboarding_completed, password, karma, post_karma, comment_karma, coins, avatar_url
              FROM users
              WHERE username = $1 OR LOWER(email) = LOWER($1)`,
             [username]
@@ -487,6 +516,7 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
                 email_verified: Boolean(user.email_verified),
                 has_password: user.has_password !== false,
                 google_linked: Boolean(user.google_linked),
+                onboarding_completed: user.onboarding_completed !== false,
                 karma: user.karma,
                 post_karma: user.post_karma,
                 comment_karma: user.comment_karma,
@@ -511,7 +541,7 @@ router.post('/refresh', async (req, res, next) => {
         const rowRes = await pool.query(
             `SELECT rt.id AS refresh_id, rt.user_id, rt.revoked_at, rt.expires_at,
                     u.id, u.username, u.email, u.email_verified, u.has_password, (u.google_id IS NOT NULL) AS google_linked,
-                    u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
+                    u.onboarding_completed, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
              FROM refresh_tokens rt
              JOIN users u ON u.id = rt.user_id
              WHERE rt.token_hash = $1`,
@@ -545,6 +575,7 @@ router.post('/refresh', async (req, res, next) => {
                 email_verified: Boolean(row.email_verified),
                 has_password: row.has_password !== false,
                 google_linked: Boolean(row.google_linked),
+                onboarding_completed: row.onboarding_completed !== false,
                 karma: row.karma,
                 post_karma: row.post_karma,
                 comment_karma: row.comment_karma,
@@ -617,11 +648,161 @@ router.delete('/me', authenticateToken, validate({ body: deleteAccountSchema }),
     }
 });
 
+router.get('/username-available', optionalAuth, async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const raw = typeof req.query.username === 'string' ? req.query.username.trim() : '';
+
+    if (raw.length < 3) {
+        return res.json({ available: false, reason: 'En az 3 karakter olmalıdır.' });
+    }
+    if (raw.length > 24) {
+        return res.json({ available: false, reason: 'En fazla 24 karakter olabilir.' });
+    }
+    if (!/^[a-zA-Z0-9_]+$/.test(raw)) {
+        return res.json({ available: false, reason: 'Yalnızca harf, rakam ve alt çizgi (_) kullanabilirsiniz.' });
+    }
+
+    try {
+        const existingRes = await pool.query(
+            'SELECT id FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
+            [raw]
+        );
+        const existing = existingRes.rows[0];
+        if (existing && req.user && existing.id === req.user.id) {
+            return res.json({ available: true, isCurrent: true });
+        }
+        if (RESERVED_USERNAMES.has(raw.toLowerCase())) {
+            return res.json({ available: false, reason: 'Bu kullanıcı adı sistem tarafından ayrılmış.' });
+        }
+        if (existing) {
+            return res.json({ available: false, reason: 'Bu kullanıcı adı zaten alınmış.' });
+        }
+        return res.json({ available: true, isCurrent: false });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/onboarding', authenticateToken, validate({ body: onboardingSchema }), async (req, res, next) => {
+    const { username, bio, communities } = req.validated.body;
+    const uniqueSlugs = [...new Set(communities)];
+
+    let updatedUser = null;
+    let joinedCount = 0;
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+
+        const curRes = await client.query(
+            'SELECT id, username, onboarding_completed FROM users WHERE id = $1 FOR UPDATE',
+            [req.user.id]
+        );
+        const current = curRes.rows[0];
+        if (!current) {
+            await client.query('ROLLBACK');
+            return next(new AppError(401, 'Kullanıcı oturumu geçersiz.'));
+        }
+        if (current.onboarding_completed !== false) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Karşılama adımı zaten tamamlanmış.'));
+        }
+
+        const isSameName = current.username.toLowerCase() === username.toLowerCase();
+        if (RESERVED_USERNAMES.has(username.toLowerCase()) && !isSameName) {
+            await client.query('ROLLBACK');
+            return next(new AppError(400, 'Bu kullanıcı adı sistem tarafından ayrılmış.'));
+        }
+
+        const dupRes = await client.query(
+            'SELECT id FROM users WHERE LOWER(username) = LOWER($1) AND id <> $2 LIMIT 1',
+            [username, req.user.id]
+        );
+        if (dupRes.rows.length > 0) {
+            await client.query('ROLLBACK');
+            return next(new AppError(409, 'Bu kullanıcı adı zaten kullanılıyor.'));
+        }
+
+        const updRes = await client.query(
+            `UPDATE users
+             SET username = $1, bio = $2, onboarding_completed = TRUE
+             WHERE id = $3
+             RETURNING id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
+                       onboarding_completed, karma, post_karma, comment_karma, coins, avatar_url, bio`,
+            [username, bio || '', req.user.id]
+        );
+        updatedUser = updRes.rows[0];
+
+        if (uniqueSlugs.length > 0) {
+            const placeholders = uniqueSlugs.map((_, i) => `$${i + 1}`).join(', ');
+            const commRes = await client.query(
+                `SELECT id FROM communities WHERE name IN (${placeholders})`,
+                uniqueSlugs
+            );
+            for (const c of commRes.rows) {
+                const ins = await client.query(
+                    `INSERT INTO community_members (community_id, user_id, role)
+                     VALUES ($1, $2, 'member')
+                     ON CONFLICT (community_id, user_id) DO NOTHING`,
+                    [c.id, req.user.id]
+                );
+                joinedCount += ins.rowCount || 0;
+            }
+        }
+
+        await client.query('COMMIT');
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (err && err.code === '23505') {
+            return next(new AppError(409, 'Bu kullanıcı adı zaten kullanılıyor.'));
+        }
+        return next(err);
+    } finally {
+        client.release();
+    }
+
+    try {
+        const accessToken = jwt.sign(
+            { id: updatedUser.id, username: updatedUser.username },
+            JWT_SECRET,
+            { expiresIn: '7d' }
+        );
+        const refreshToken = await createRefreshToken(updatedUser.id);
+        setAuthCookies(res, {
+            accessToken,
+            refreshToken,
+            isProd: NODE_ENV === 'production'
+        });
+
+        res.json({
+            token: accessToken,
+            joinedCount,
+            user: {
+                id: updatedUser.id,
+                username: updatedUser.username,
+                email: updatedUser.email || null,
+                email_verified: Boolean(updatedUser.email_verified),
+                has_password: updatedUser.has_password !== false,
+                google_linked: Boolean(updatedUser.google_linked),
+                onboarding_completed: true,
+                karma: updatedUser.karma,
+                post_karma: updatedUser.post_karma,
+                comment_karma: updatedUser.comment_karma,
+                coins: updatedUser.coins,
+                avatar_url: updatedUser.avatar_url,
+                bio: updatedUser.bio || ''
+            }
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.get('/me', authenticateToken, async (req, res, next) => {
     try {
         const result = await pool.query(
             `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
-                    karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at
+                    onboarding_completed, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at
              FROM users WHERE id = $1`,
             [req.user.id]
         );
@@ -642,6 +823,7 @@ router.get('/me', authenticateToken, async (req, res, next) => {
             email_verified: Boolean(user.email_verified),
             has_password: user.has_password !== false,
             google_linked: Boolean(user.google_linked),
+            onboarding_completed: user.onboarding_completed !== false,
             exclusiveAwards
         });
     } catch (err) {

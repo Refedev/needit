@@ -55,7 +55,7 @@ function showPanel(mode) {
 async function initGoogleProviderButton() {
     if (!googleAuthBlock || !googleLoginBtn) return;
     try {
-        const providers = await apiFetch('/auth/providers', { auth: false });
+        const providers = await apiFetch('/auth/providers', { auth: false, cache: 'no-store' });
         if (providers?.google) {
             googleBlockEnabled = true;
             const next = getNextUrl();
@@ -83,7 +83,8 @@ async function initGoogleProviderButton() {
         } else {
             googleBlockEnabled = false;
         }
-    } catch {
+    } catch (err) {
+        console.warn('[auth] /api/auth/providers yüklenemedi:', err);
         googleBlockEnabled = false;
     }
     googleAuthBlock.classList.toggle('d-none', currentPanelMode !== 'tabs' || !googleBlockEnabled);
@@ -188,7 +189,14 @@ async function handleVerifyEmailFlow(token) {
             if (data && data.token && data.user) {
                 localStorage.setItem('token', data.token);
                 localStorage.setItem('user', JSON.stringify(data.user));
-                window.location.replace(getNextUrl());
+                const next = getNextUrl();
+                if (data.user.onboarding_completed === false) {
+                    window.location.replace(
+                        next && next !== '/' ? `/welcome?next=${encodeURIComponent(next)}` : '/welcome'
+                    );
+                    return;
+                }
+                window.location.replace(next);
                 return;
             }
         } catch {
@@ -213,8 +221,13 @@ async function handleVerifyEmailFlow(token) {
 
     if (getToken()) {
         try {
-            await apiFetch('/auth/me');
-            window.location.href = getNextUrl();
+            const me = await apiFetch('/auth/me');
+            const next = getNextUrl();
+            if (me && me.onboarding_completed === false) {
+                window.location.href = next && next !== '/' ? `/welcome?next=${encodeURIComponent(next)}` : '/welcome';
+                return;
+            }
+            window.location.href = next;
             return;
         } catch {
             localStorage.removeItem('token');
@@ -321,6 +334,7 @@ resetForm?.addEventListener('submit', async (e) => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         showPanel('tabs');
+        void initGoogleProviderButton();
         showAuthAlert(res.message || 'Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz.', 'success');
         document.getElementById('login-tab')?.click();
     } catch (err) {

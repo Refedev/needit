@@ -68,6 +68,7 @@ async function fetchUserPostCollection({ joinSql = '', whereSql, orderBySql, fil
             COALESCE(pa_agg.award_count, 0)::int AS award_count,
             COALESCE(my_v.vote_type, 0)::int AS user_vote,
             CASE WHEN $${userIdx}::int IS NOT NULL AND sp_chk.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_saved,
+            CASE WHEN $${userIdx}::int IS NOT NULL AND pf_chk.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_following,
             CASE WHEN $${userIdx}::int IS NOT NULL AND hp_chk.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_hidden
          FROM posts p
          JOIN users u ON p.user_id = u.id
@@ -78,6 +79,7 @@ async function fetchUserPostCollection({ joinSql = '', whereSql, orderBySql, fil
          LEFT JOIN (SELECT post_id, COUNT(*)::int AS award_count FROM post_awards GROUP BY post_id) pa_agg ON pa_agg.post_id = p.id
          LEFT JOIN votes my_v ON my_v.post_id = p.id AND my_v.user_id = $${userIdx}
          LEFT JOIN saved_posts sp_chk ON sp_chk.post_id = p.id AND sp_chk.user_id = $${userIdx}
+         LEFT JOIN post_follows pf_chk ON pf_chk.post_id = p.id AND pf_chk.user_id = $${userIdx}
          LEFT JOIN hidden_posts hp_chk ON hp_chk.post_id = p.id AND hp_chk.user_id = $${userIdx}
          WHERE ${whereSql}
          ORDER BY ${orderBySql}
@@ -294,7 +296,8 @@ router.get('/profile/:username/overview', optionalAuth, validate({ query: pagina
                         COALESCE((SELECT COUNT(*)::int FROM comments WHERE post_id = p.id AND is_deleted = FALSE), 0) AS comment_count,
                         COALESCE((SELECT COUNT(*)::int FROM post_awards WHERE post_id = p.id), 0) AS award_count,
                         COALESCE((SELECT vote_type::int FROM votes WHERE post_id = p.id AND user_id = $2), 0) AS user_vote,
-                        CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM saved_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_saved
+                        CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM saved_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_saved,
+                        CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM post_follows WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_following
                  FROM posts p
                  JOIN users u ON p.user_id = u.id
                  LEFT JOIN communities c ON p.community_id = c.id
@@ -439,7 +442,8 @@ router.post('/profile/:username/follow', authenticateToken, async (req, res, nex
                 userId: target.id,
                 actorId: req.user.id,
                 type: 'follow',
-                message: `${req.user.username} seni takip etmeye başladı.`
+                message: `${req.user.username} seni takip etmeye başladı.`,
+                url: `/u/${encodeURIComponent(req.user.username)}`
             });
         }
 
@@ -489,7 +493,7 @@ router.get('/me/export', authenticateToken, async (req, res, next) => {
         const [userRes, postsRes, commentsRes, savedRes, commRes, awardsRes, invRes, feedsRes] = await Promise.all([
             pool.query(
                 `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
-                        bio, avatar_url, karma, post_karma, comment_karma, coins, notif_prefs, created_at
+                        onboarding_completed, bio, avatar_url, karma, post_karma, comment_karma, coins, notif_prefs, created_at
                  FROM users WHERE id = $1`,
                 [userId]
             ),

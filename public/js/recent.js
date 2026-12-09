@@ -2,7 +2,34 @@ import { escapeHtml } from './sanitize.js';
 import { postUrl } from './routes.js';
 
 const STORAGE_KEY = 'needit_recent_posts';
+const VISITED_KEY = 'needit_visited_posts';
 const MAX_ITEMS = 5;
+const MAX_VISITED = 200;
+
+export function markPostVisited(postId) {
+    const id = Number(postId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    try {
+        const raw = localStorage.getItem(VISITED_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        const next = [id, ...(Array.isArray(list) ? list.filter((x) => Number(x) !== id) : [])].slice(0, MAX_VISITED);
+        localStorage.setItem(VISITED_KEY, JSON.stringify(next));
+    } catch {
+        // ignore storage quota errors
+    }
+}
+
+export function isPostVisited(postId) {
+    const id = Number(postId);
+    if (!Number.isInteger(id) || id <= 0) return false;
+    try {
+        const raw = localStorage.getItem(VISITED_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) && list.includes(id);
+    } catch {
+        return false;
+    }
+}
 
 export function getRecentPosts() {
     try {
@@ -17,6 +44,7 @@ export function getRecentPosts() {
 
 export function recordRecentPost(post) {
     if (!post || !post.id) return;
+    markPostVisited(post.id);
     try {
         const entry = {
             id: Number(post.id),
@@ -39,6 +67,7 @@ export function recordRecentPost(post) {
 export function clearRecentPosts() {
     try {
         localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(VISITED_KEY);
     } catch {
         // ignore
     }

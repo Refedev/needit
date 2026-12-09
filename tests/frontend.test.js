@@ -5,7 +5,7 @@ const path = require('node:path');
 const { request, setupSuite, teardownSuite } = require('./helpers');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const HTML_PAGES = ['index.html', 'login.html', 'create.html', 'post.html', 'profile.html', 'community.html', 'search.html', '404.html', 'offline.html'];
+const HTML_PAGES = ['index.html', 'login.html', 'welcome.html', 'settings.html', 'create.html', 'post.html', 'profile.html', 'community.html', 'search.html', '404.html', 'offline.html'];
 
 function walkJsFiles(dir) {
     let files = [];
@@ -105,10 +105,38 @@ describe('Needit Frontend Assets, CSP & Module Integrity Tests', () => {
     });
 
     it('serves pretty URLs with dynamic OpenGraph meta tags', async () => {
-        for (const p of ['/', '/n/teknoloji', '/search', '/submit', '/login']) {
+        for (const p of ['/', '/n/teknoloji', '/search', '/submit', '/login', '/welcome', '/settings']) {
             const res = await request(baseUrl).get(p);
             assert.equal(res.status, 200, `Pretty route ${p} should return 200`);
             assert.match(res.text, /<meta property="og:title"/i, `${p} missing og:title`);
+        }
+    });
+
+    it('appends ?v= cache-busting query strings automatically to local CSS and JS assets', async () => {
+        for (const route of ['/login', '/login.html']) {
+            const res = await request(baseUrl).get(route);
+            assert.equal(res.status, 200);
+            const cssMatch = res.text.match(/href="(\/css\/style\.css\?v=[^"]+)"/);
+            const jsMatch = res.text.match(/src="(\/js\/pages\/login\.js\?v=[^"]+)"/);
+            assert.ok(cssMatch, `${route} should include versioned /css/style.css?v=`);
+            assert.ok(jsMatch, `${route} should include versioned /js/pages/login.js?v=`);
+
+            const cssRes = await request(baseUrl).get(cssMatch[1]);
+            assert.equal(cssRes.status, 200);
+            const jsRes = await request(baseUrl).get(jsMatch[1]);
+            assert.equal(jsRes.status, 200);
+        }
+
+        const prevVer = process.env.ASSET_VERSION;
+        process.env.ASSET_VERSION = 'manual99';
+        try {
+            const overrideRes = await request(baseUrl).get('/login');
+            assert.equal(overrideRes.status, 200);
+            assert.ok(overrideRes.text.includes('/css/style.css?v=manual99'));
+            assert.ok(overrideRes.text.includes('/js/pages/login.js?v=manual99'));
+        } finally {
+            if (prevVer === undefined) delete process.env.ASSET_VERSION;
+            else process.env.ASSET_VERSION = prevVer;
         }
     });
 

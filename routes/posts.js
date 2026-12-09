@@ -279,6 +279,7 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
                 COALESCE(pa_agg.award_count, 0)::int AS award_count,
                 COALESCE(my_v.vote_type, 0)::int AS user_vote,
                 CASE WHEN $${userIdx}::int IS NOT NULL AND sp.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_saved,
+                CASE WHEN $${userIdx}::int IS NOT NULL AND pf.id IS NOT NULL THEN TRUE ELSE FALSE END AS is_following,
                 FALSE AS is_hidden
             FROM posts p
             JOIN users u ON p.user_id = u.id
@@ -305,6 +306,7 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
             ) pa_agg ON pa_agg.post_id = p.id
             LEFT JOIN votes my_v ON my_v.post_id = p.id AND my_v.user_id = $${userIdx}
             LEFT JOIN saved_posts sp ON sp.post_id = p.id AND sp.user_id = $${userIdx}
+            LEFT JOIN post_follows pf ON pf.post_id = p.id AND pf.user_id = $${userIdx}
             ${whereSql}
             ORDER BY ${orderBySql}
             LIMIT $${limitIdx} OFFSET $${offsetIdx}
@@ -356,6 +358,7 @@ router.get('/:id', optionalAuth, validate({ params: idParamSchema }), async (req
                 COALESCE((SELECT COUNT(*)::int FROM comments WHERE post_id = p.id AND is_deleted = FALSE), 0) AS comment_count,
                 COALESCE((SELECT vote_type::int FROM votes WHERE post_id = p.id AND user_id = $2), 0) AS user_vote,
                 CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM saved_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_saved,
+                CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM post_follows WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_following,
                 CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM hidden_posts WHERE post_id = p.id AND user_id = $2) THEN TRUE ELSE FALSE END AS is_hidden,
                 CASE WHEN $2::int IS NOT NULL AND p.community_id IS NOT NULL AND EXISTS(
                     SELECT 1 FROM community_members WHERE community_id = p.community_id AND user_id = $2 AND role IN ('admin', 'moderator')
@@ -548,6 +551,11 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
                 'INSERT INTO votes (post_id, user_id, vote_type) VALUES ($1, $2, 1)',
                 [postId, userId]
             );
+            // Author follows their own post by default so comment notifications arrive automatically
+            await client.query(
+                'INSERT INTO post_follows (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+                [userId, postId]
+            );
             await grantExclusiveAward(client, userId, 'İlk Gönderi');
 
             const io = req.app.get('io');
@@ -561,6 +569,9 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
             }
 
             await client.query('COMMIT');
+            if (io) {
+                io.emit('new_post', { id: postId, user_id: userId, community_id: communityId });
+            }
             res.status(201).json({ id: postId, message: 'Gönderi paylaşıldı.' });
         } catch (err) {
             await client.query('ROLLBACK');
@@ -884,6 +895,43 @@ router.post('/:id/save', authenticateToken, validate({ params: idParamSchema }),
         }
 
         res.json({ saved });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.post('/:id/follow', authenticateToken, validate({ params: idParamSchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const userId = req.user.id;
+
+    try {
+        const postRes = await pool.query('SELECT id FROM posts WHERE id = $1 AND is_removed = FALSE', [postId]);
+        if (postRes.rows.length === 0) {
+            return next(new AppError(404, 'Gönderi bulunamadı.'));
+        }
+
+        const existing = await pool.query(
+            'SELECT id FROM post_follows WHERE user_id = $1 AND post_id = $2',
+            [userId, postId]
+        );
+
+        let following;
+        if (existing.rows.length > 0) {
+            await pool.query('DELETE FROM post_follows WHERE user_id = $1 AND post_id = $2', [userId, postId]);
+            following = false;
+        } else {
+            await pool.query(
+                'INSERT INTO post_follows (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+                [userId, postId]
+            );
+            following = true;
+        }
+
+        const countRes = await pool.query(
+            'SELECT COUNT(*)::int AS count FROM post_follows WHERE post_id = $1',
+            [postId]
+        );
+        res.json({ following, followerCount: countRes.rows[0]?.count || 0 });
     } catch (err) {
         next(err);
     }

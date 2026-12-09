@@ -6,10 +6,56 @@ import { openDmModal, onNotificationEvent, onDmUnreadChange, getDmUnreadCount } 
 import { profileUrl, communityUrl } from './routes.js';
 import { initHoverCards } from './hoverCard.js';
 import { showToast } from './toast.js';
+import { openCreateCommunityModal } from './createCommunityModal.js';
+import { initCommandPalette, openCommandPalette } from './commandPalette.js';
+import { syncPushSubscriptionIfGranted } from './push.js';
 
 let notificationsBound = false;
 let dmBadgeBound = false;
+let connectionBannerBound = false;
 const RECENT_SEARCH_KEY = 'needit_recent_searches';
+
+function initConnectionBanner() {
+    if (connectionBannerBound) return;
+    connectionBannerBound = true;
+
+    const showBanner = (text) => {
+        let el = document.getElementById('connectionStatusBanner');
+        if (!el) {
+            document.body.insertAdjacentHTML('afterbegin', `
+                <div id="connectionStatusBanner" class="connection-status-banner d-none" role="status" aria-live="polite">
+                    <i class="bi bi-wifi-off me-2" aria-hidden="true"></i>
+                    <span id="connectionStatusText">Bağlantı kesildi, yeniden bağlanılıyor...</span>
+                </div>
+            `);
+            el = document.getElementById('connectionStatusBanner');
+        }
+        const textEl = document.getElementById('connectionStatusText');
+        if (textEl && text) textEl.textContent = text;
+        el?.classList.remove('d-none');
+    };
+
+    const hideBanner = () => {
+        document.getElementById('connectionStatusBanner')?.classList.add('d-none');
+    };
+
+    window.addEventListener('offline', () => showBanner('İnternet bağlantısı kesildi.'));
+    window.addEventListener('online', () => {
+        hideBanner();
+        showToast('Bağlantı yeniden kuruldu.', 'success');
+    });
+    window.addEventListener('needit:connection', (e) => {
+        const status = e.detail?.status;
+        if (status === 'reconnecting') {
+            showBanner('Sunucu bağlantısı kesildi, yeniden bağlanılıyor...');
+        } else if (status === 'online') {
+            hideBanner();
+            if (e.detail?.recovered) {
+                showToast('Canlı bağlantı yeniden sağlandı.', 'success');
+            }
+        }
+    });
+}
 
 function getRecentSearches() {
     try {
@@ -134,7 +180,8 @@ function renderNotificationsList(items) {
 }
 
 function renderMobileBottomBar(user) {
-    if (document.getElementById('mobileBottomNav')) return;
+    const existing = document.getElementById('mobileBottomNav');
+    if (existing) existing.remove();
     const p = window.location.pathname;
     const isHome = p === '/' || p === '/index.html';
     const isSearch = p === '/search' || p === '/search.html';
@@ -144,24 +191,25 @@ function renderMobileBottomBar(user) {
     const html = `
     <nav id="mobileBottomNav" class="mobile-bottom-nav d-md-none" aria-label="Alt Gezinme">
         <a href="/" class="mobile-bottom-item ${isHome ? 'active' : ''}">
-            <i class="bi bi-house${isHome ? '-fill' : ''}"></i>
+            <span class="mobile-nav-icon-wrap"><i class="bi bi-house${isHome ? '-fill' : ''}" aria-hidden="true"></i></span>
             <span>Akış</span>
         </a>
         <a href="/search" class="mobile-bottom-item ${isSearch ? 'active' : ''}">
-            <i class="bi bi-search"></i>
-            <span>Ara</span>
+            <span class="mobile-nav-icon-wrap"><i class="bi bi-search" aria-hidden="true"></i></span>
+            <span>Keşfet</span>
         </a>
-        <a href="/submit" class="mobile-bottom-item ${isCreate ? 'active' : ''}">
-            <i class="bi bi-plus-circle${isCreate ? '-fill' : ''}"></i>
-            <span>Paylaş</span>
+        <a href="/submit" class="mobile-bottom-item mobile-bottom-create ${isCreate ? 'active' : ''}" aria-label="Yeni Gönderi Paylaş" title="Paylaş">
+            <span class="mobile-create-fab"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
         </a>
-        <button type="button" id="mobileBottomDmBtn" class="mobile-bottom-item border-0 bg-transparent position-relative">
-            <i class="bi bi-chat-dots"></i>
-            <span id="mobileDmUnreadBadge" class="position-absolute top-0 end-0 translate-middle badge rounded-pill bg-danger d-none" style="font-size:0.6rem;">0</span>
+        <button type="button" id="mobileBottomDmBtn" class="mobile-bottom-item border-0 bg-transparent">
+            <span class="mobile-nav-icon-wrap">
+                <i class="bi bi-chat-dots" aria-hidden="true"></i>
+                <span id="mobileDmUnreadBadge" class="mobile-nav-badge badge rounded-pill bg-danger d-none">0</span>
+            </span>
             <span>Mesaj</span>
         </button>
         <a href="${user ? profileUrl(user.username) : '/login'}" class="mobile-bottom-item ${isProfile ? 'active' : ''}">
-            <i class="bi bi-person${isProfile ? '-fill' : ''}"></i>
+            <span class="mobile-nav-icon-wrap"><i class="bi bi-person${isProfile ? '-fill' : ''}" aria-hidden="true"></i></span>
             <span>${user ? 'Profil' : 'Giriş'}</span>
         </a>
     </nav>`;
@@ -194,7 +242,7 @@ export function renderNavbar() {
                 <span>Needit<span class="brand-dot">.</span></span>
             </a>
 
-            <form id="navSearchForm" class="flex-grow-1 mx-lg-3 position-relative" style="max-width: 440px;">
+            <form id="navSearchForm" class="d-none d-md-block flex-grow-1 mx-lg-3 position-relative" style="max-width: 440px;">
                 <div class="input-group input-group-sm nav-search-group align-items-center">
                     <span class="input-group-text ps-3"><i class="bi bi-search text-muted"></i></span>
                     <input type="search" id="navSearchInput" class="form-control py-2" autocomplete="off" placeholder="Gönderi, topluluk veya kullanıcı ara..." value="${escapeHtml(currentQ)}">
@@ -204,15 +252,29 @@ export function renderNavbar() {
             </form>
 
             <div class="d-flex align-items-center gap-2 ms-auto">
+                <button type="button" id="openCmdPaletteBtn" class="nav-icon-btn d-none d-md-inline-flex" title="Hızlı Komut Paleti (Ctrl+K)" aria-label="Hızlı Komut Paleti">
+                    <i class="bi bi-terminal" aria-hidden="true"></i>
+                </button>
+                <a href="/settings" class="nav-icon-btn" title="Ayarlar &amp; Geri Bildirim" aria-label="Ayarlar">
+                    <i class="bi bi-gear"></i>
+                </a>
                 <button type="button" id="themeToggleBtn" class="nav-icon-btn" title="Tema Değiştir" aria-label="Tema Değiştir">
                     <i data-theme-icon class="bi bi-moon-stars-fill"></i>
                 </button>
 
                 ${user ? `
-                    <a href="/submit" class="btn btn-primary btn-sm rounded-pill px-3 d-none d-sm-inline-flex align-items-center gap-1 fw-semibold">
-                        <i class="bi bi-plus-lg"></i> <span>Paylaş</span>
-                    </a>
-                    <button type="button" id="navDmBtn" class="btn btn-sm btn-soft rounded-pill px-2 px-md-3" title="Mesajlar" aria-label="Mesajlar">
+                    <div class="dropdown d-none d-md-inline-block">
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 dropdown-toggle d-inline-flex align-items-center gap-1 fw-semibold" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-plus-lg"></i> <span>Oluştur</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow rounded-4">
+                            <li><a class="dropdown-item" href="/submit"><i class="bi bi-pencil-square me-2 text-primary" aria-hidden="true"></i>Yeni Gönderi</a></li>
+                            <li><button type="button" class="dropdown-item" id="navCreateCommunityBtn"><i class="bi bi-people-fill me-2 text-primary" aria-hidden="true"></i>Yeni Topluluk</button></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="/settings?tab=feedback"><i class="bi bi-megaphone me-2 text-muted" aria-hidden="true"></i>Geri Bildirim (Beta)</a></li>
+                        </ul>
+                    </div>
+                    <button type="button" id="navDmBtn" class="btn btn-sm btn-soft rounded-pill px-2 px-md-3 d-none d-md-inline-flex" title="Mesajlar" aria-label="Mesajlar">
                         <i class="bi bi-chat-dots"></i><span class="d-none d-lg-inline">Mesajlar</span>
                         <span id="dmUnreadBadge" class="badge rounded-pill bg-danger ms-1 d-none" style="font-size: 0.65rem;">0</span>
                     </button>
@@ -222,7 +284,7 @@ export function renderNavbar() {
                             <i class="bi bi-bell"></i>
                             <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.65rem;">0</span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-end shadow rounded-4 p-0 overflow-hidden" style="width: 320px; max-height: 380px;">
+                        <div class="dropdown-menu dropdown-menu-end shadow rounded-4 p-0 overflow-hidden notif-dropdown-menu">
                             <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
                                 <span class="fw-bold small">Bildirimler</span>
                                 <button type="button" id="markAllNotifBtn" class="btn btn-link btn-sm p-0 text-decoration-none small">Tümünü okundu say</button>
@@ -233,7 +295,7 @@ export function renderNavbar() {
                         </div>
                     </div>
 
-                    <a href="${profileUrl(user.username)}" class="nav-profile-pill ms-1">
+                    <a href="${profileUrl(user.username)}" class="nav-profile-pill ms-1 d-none d-md-inline-flex">
                         ${avatar
                             ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:28px;height:28px;" alt="${escapeHtml(user.username)}">`
                             : `<div class="post-avatar mb-0" style="width:28px;height:28px;font-size:0.75rem;">${escapeHtml(user.username.charAt(0).toUpperCase())}</div>`
@@ -246,7 +308,7 @@ export function renderNavbar() {
                             <i class="bi bi-coin" aria-hidden="true"></i> <span id="coinScore">${user.coins ?? 0}</span>
                         </span>
                     </a>
-                    <button type="button" id="logoutBtn" class="nav-icon-btn text-danger" title="Çıkış Yap" aria-label="Çıkış Yap">
+                    <button type="button" id="logoutBtn" class="nav-icon-btn text-danger d-none d-md-inline-flex" title="Çıkış Yap" aria-label="Çıkış Yap">
                         <i class="bi bi-box-arrow-right"></i>
                     </button>
                 ` : `
@@ -275,9 +337,18 @@ export function renderNavbar() {
     renderMobileBottomBar(user);
     ensureBackToTopButton();
     initHoverCards();
+    initCommandPalette();
+    initConnectionBanner();
+    document.getElementById('openCmdPaletteBtn')?.addEventListener('click', () => openCommandPalette());
+    document.getElementById('navCreateCommunityBtn')?.addEventListener('click', () => openCreateCommunityModal());
     if ('serviceWorker' in navigator && !window.__needitSwRegistered) {
         window.__needitSwRegistered = true;
         navigator.serviceWorker.register('/sw.js').catch(() => {});
+        navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data?.type === 'needit:open-dm') {
+                openDmModal(event.data.senderId || null, event.data.senderUsername || null);
+            }
+        });
     }
 
     document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
@@ -488,6 +559,7 @@ export function renderNavbar() {
         });
 
         refreshNotificationsBadge();
+        syncPushSubscriptionIfGranted().catch(() => {});
         if (!notificationsBound) {
             notificationsBound = true;
             onNotificationEvent(() => refreshNotificationsBadge());

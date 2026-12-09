@@ -2,11 +2,15 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Needit - Ana Sayfa</title>
     <!-- OG_META -->
-    <meta name="theme-color" content="#3b76f6">
+    <meta name="theme-color" content="#0b0d14">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <link rel="manifest" href="/manifest.json">
     <script src="/js/theme-init.js"></script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -18,11 +22,24 @@
 <header id="appNavbar"></header>
 
 <div class="container needit-shell mt-3 mt-md-4 pb-5">
-    <!-- Mobile Quick Bar -->
-    <div class="d-lg-none mb-3">
-        <div class="d-flex gap-2 overflow-auto pb-2 align-items-center">
-            <button type="button" id="mobileCreateCommunityBtn" class="btn btn-sm btn-soft rounded-pill text-nowrap"><i class="bi bi-people"></i> + Topluluk</button>
-            <div id="mobileCommunityChips" class="d-flex gap-1"></div>
+    <!-- Mobile Quick Bar: Feed Scope + Communities -->
+    <div class="d-lg-none mb-3 mobile-discovery-stack">
+        <div class="mobile-feed-scope-bar" role="tablist" aria-label="Akış Kapsamı">
+            <button type="button" class="mobile-scope-pill active" data-feed-filter="all">
+                <i class="bi bi-globe2" aria-hidden="true"></i><span>Tümü</span>
+            </button>
+            <button type="button" class="mobile-scope-pill" data-feed-filter="popular">
+                <i class="bi bi-fire" aria-hidden="true"></i><span>Popüler</span>
+            </button>
+            <button type="button" class="mobile-scope-pill" data-feed-filter="subscribed">
+                <i class="bi bi-house-heart" aria-hidden="true"></i><span>Ana Akışım</span>
+            </button>
+        </div>
+        <div class="mobile-chip-rail">
+            <button type="button" id="mobileCreateCommunityBtn" class="mobile-comm-chip mobile-comm-chip--create">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i><span>Topluluk</span>
+            </button>
+            <div id="mobileCommunityChips" class="d-flex gap-2 align-items-center"></div>
         </div>
     </div>
 
@@ -33,7 +50,7 @@
                 <div class="card-body p-2">
                     <ul class="nav flex-column nav-pills custom-nav mb-2">
                         <li class="nav-item">
-                            <a class="nav-link active rounded-3 mb-1" href="#" data-feed-filter="all"><i class="bi bi-globe2 me-2"></i>Tümü (r/all)</a>
+                            <a class="nav-link active rounded-3 mb-1" href="#" data-feed-filter="all"><i class="bi bi-globe2 me-2"></i>Tümü (n/all)</a>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link rounded-3 mb-1" href="#" data-feed-filter="popular"><i class="bi bi-fire me-2"></i>Popüler</a>
@@ -43,6 +60,12 @@
                         </li>
                         <li class="nav-item">
                             <a class="nav-link rounded-3 mb-1" href="#" id="sidebarDmLink"><i class="bi bi-chat-dots me-2"></i>Mesajlar</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link rounded-3 mb-1" href="/settings"><i class="bi bi-gear me-2"></i>Ayarlar</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link rounded-3 mb-1 d-flex align-items-center justify-content-between" href="/settings?tab=feedback"><span><i class="bi bi-megaphone me-2"></i>Geri Bildirim</span><span class="badge rounded-pill bg-primary-subtle text-primary" style="font-size: 0.65rem;">Beta</span></a>
                         </li>
                     </ul>
                     <hr class="my-2">
@@ -136,6 +159,12 @@
                 </div>
             </div>
 
+            <!-- Live New Posts Banner -->
+            <button type="button" id="liveNewPostsBtn" class="live-comments-banner d-none">
+                <i class="bi bi-arrow-up-circle-fill" aria-hidden="true"></i>
+                <span id="liveNewPostsText">Yeni gönderiler var — Akışı yenile</span>
+            </button>
+
             <!-- Posts -->
             <div id="postsContainer"></div>
 
@@ -175,43 +204,6 @@
             </div>
         </aside>
     </div>
-</div>
-
-<!-- Create Community Modal -->
-<div class="modal fade" id="createCommunityModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content rounded-4 shadow">
-      <div class="modal-header border-bottom-0">
-        <h5 class="modal-title fw-bold">Yeni Topluluk Oluştur</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
-      </div>
-      <form id="createCommunityForm">
-        <div class="modal-body pt-0">
-          <div class="mb-3">
-            <label class="form-label small fw-semibold">Kısa Ad (n/...)</label>
-            <input type="text" id="commName" class="form-control bg-soft" placeholder="ornek_topluluk" minlength="3" maxlength="24" pattern="[a-z0-9_]+" required>
-            <div class="form-text">Yalnızca küçük harf, rakam ve alt çizgi (_).</div>
-          </div>
-          <div class="mb-3">
-            <label class="form-label small fw-semibold">Görünen Başlık</label>
-            <input type="text" id="commDisplayName" class="form-control bg-soft" placeholder="Örnek Topluluk" minlength="3" maxlength="64" required>
-          </div>
-          <div class="mb-3">
-            <label class="form-label small fw-semibold">Açıklama</label>
-            <textarea id="commDescription" class="form-control bg-soft" rows="2" maxlength="500" placeholder="Bu topluluk ne hakkında?"></textarea>
-          </div>
-          <div>
-            <label class="form-label small fw-semibold">Tema Rengi</label>
-            <input type="color" id="commColor" class="form-control form-control-color" value="#4a76a8">
-          </div>
-        </div>
-        <div class="modal-footer border-top-0">
-          <button type="button" class="btn btn-soft rounded-pill px-3" data-bs-dismiss="modal">İptal</button>
-          <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">Oluştur</button>
-        </div>
-      </form>
-    </div>
-  </div>
 </div>
 
 <!-- Create Custom Feed Modal -->

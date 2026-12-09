@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Needit - Hoş Geldin!</title>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#0b0d14">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="welcome-shell min-vh-100 py-4 py-md-5 d-flex align-items-center">
+
+<div class="container" style="max-width: 1020px;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <a href="/" class="brand-logo fs-3 text-decoration-none">
+            <span class="brand-mark"><i class="bi bi-chat-square-quote-fill" aria-hidden="true"></i></span>
+            <span>Needit<span class="brand-dot">.</span></span>
+        </a>
+
+        <div class="d-flex align-items-center gap-2">
+            <span id="stepPill1" class="welcome-step-pill active"><i class="bi bi-person-badge me-1" aria-hidden="true"></i>1. Kimlik</span>
+            <span id="stepPill2" class="welcome-step-pill"><i class="bi bi-compass me-1" aria-hidden="true"></i>2. Topluluklar</span>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+            <button type="button" id="themeToggleBtn" class="nav-icon-btn" aria-label="Tema Değiştir">
+                <i data-theme-icon class="bi bi-moon-stars-fill"></i>
+            </button>
+            <button type="button" id="welcomeLogoutBtn" class="btn btn-sm btn-soft rounded-pill px-3">Farklı hesapla gir</button>
+        </div>
+    </div>
+
+    <div class="row g-4 align-items-stretch">
+        <!-- Left Introduction Column -->
+        <div class="col-12 col-lg-5">
+            <div class="card welcome-hero-card h-100">
+                <div class="card-body p-4 d-flex flex-column justify-content-between gap-4">
+                    <div>
+                        <div class="d-flex align-items-center gap-3 mb-3">
+                            <img id="welcomeHeroAvatar" src="" alt="Profil Fotoğrafı" class="rounded-circle object-fit-cover d-none border" style="width: 58px; height: 58px;">
+                            <div id="welcomeHeroFallback" class="post-avatar mb-0" style="width: 58px; height: 58px; font-size: 1.4rem;">N</div>
+                            <div class="min-w-0">
+                                <span class="badge rounded-pill badge-pinned mb-1"><i class="bi bi-google me-1" aria-hidden="true"></i><i class="bi bi-patch-check-fill me-1" aria-hidden="true"></i>Google ile doğrulandı</span>
+                                <div id="welcomeEmail" class="small text-muted text-truncate">Yükleniyor...</div>
+                            </div>
+                        </div>
+
+                        <h2 class="fw-bold mb-2">Needit'e Hoş Geldin!</h2>
+                        <p class="text-muted small mb-4">Topluluklarda nasıl görüneceğini belirle. Kısa bir tanıtımın ardından hemen keşfetmeye ve paylaşmaya başlayabilirsin.</p>
+
+                        <div class="d-flex flex-column gap-3">
+                            <div class="welcome-feature-item">
+                                <div class="welcome-feature-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></div>
+                                <div>
+                                    <div class="fw-semibold small">Topluluklar (n/)</div>
+                                    <div class="text-muted small">İlgi alanlarına göre topluluklara katıl ya da kendi topluluğunu kur.</div>
+                                </div>
+                            </div>
+                            <div class="welcome-feature-item">
+                                <div class="welcome-feature-icon"><i class="bi bi-shift-fill" aria-hidden="true"></i></div>
+                                <div>
+                                    <div class="fw-semibold small">Karma &amp; Ödüller</div>
+                                    <div class="text-muted small">Katkılarınla karma ve coin kazan, beğendiğin paylaşımları ödüllendir.</div>
+                                </div>
+                            </div>
+                            <div class="welcome-feature-item">
+                                <div class="welcome-feature-icon"><i class="bi bi-chat-dots-fill" aria-hidden="true"></i></div>
+                                <div>
+                                    <div class="fw-semibold small">Anlık Tartışma</div>
+                                    <div class="text-muted small">Canlı yorumlar, anketler ve özel mesajlarla doğrudan etkileşime geç.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="small text-muted border-top pt-3">
+                        <i class="bi bi-shield-check me-1 text-primary" aria-hidden="true"></i>İstersen daha sonra profil ayarlarından biyografi ve şifre ekleyebilirsin.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Interactive Setup Card -->
+        <div class="col-12 col-lg-7">
+            <div class="card auth-card h-100">
+                <div class="card-body p-4 p-md-5 d-flex flex-column justify-content-between">
+                    <div id="welcomeStep1">
+                        <div class="welcome-preview-card mb-4">
+                            <img id="previewCardAvatar" src="" alt="Önizleme" class="rounded-circle object-fit-cover d-none border" style="width: 46px; height: 46px;">
+                            <div id="previewCardFallback" class="post-avatar mb-0" style="width: 46px; height: 46px; font-size: 1.1rem;">N</div>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span id="previewCardHandle" class="fw-bold">u/kullanici</span>
+                                    <span class="karma-pill"><i class="bi bi-star-fill" aria-hidden="true"></i> 0 Karma</span>
+                                </div>
+                                <div id="previewCardBio" class="small text-muted text-truncate">Needit topluluğunda yeni üye</div>
+                            </div>
+                        </div>
+
+                        <form id="welcomeIdentityForm">
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-semibold mb-0" for="welcomeUsername">Kullanıcı Adını Seç</label>
+                                    <span class="small text-muted">3-24 karakter</span>
+                                </div>
+                                <div class="input-group input-group-lg">
+                                    <span class="input-group-text bg-soft fw-semibold text-muted">u/</span>
+                                    <input type="text" id="welcomeUsername" class="form-control bg-soft" minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]+" autocomplete="username" required placeholder="kullanici_adi">
+                                </div>
+                                <div id="usernameStatus" class="small mt-1 text-muted">Yalnızca harf, rakam ve alt çizgi (_) kullanabilirsin.</div>
+                            </div>
+
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small text-muted fw-semibold">Hızlı Öneriler</span>
+                                    <button type="button" id="shuffleSuggestionsBtn" class="btn btn-link btn-sm p-0 text-decoration-none small"><i class="bi bi-shuffle me-1" aria-hidden="true"></i>Yenile</button>
+                                </div>
+                                <div id="usernameSuggestions" class="d-flex flex-wrap gap-2"></div>
+                            </div>
+
+                            <div class="mb-4">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label small fw-semibold mb-0" for="welcomeBio">Kısa Biyografi (Opsiyonel)</label>
+                                    <span id="bioCharCounter" class="small text-muted">0 / 300</span>
+                                </div>
+                                <textarea id="welcomeBio" class="form-control bg-soft" rows="2" maxlength="300" placeholder="Kendinden veya ilgi alanlarından kısaca bahset..."></textarea>
+                            </div>
+
+                            <div class="d-grid gap-2">
+                                <button type="submit" id="welcomeNextBtn" class="btn btn-primary btn-lg rounded-pill fw-semibold shadow-sm">
+                                    <span>Devam Et</span> <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" id="quickFinishBtn" class="btn btn-link btn-sm text-muted text-decoration-none">Önerilen adla hızlıca başla</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <div id="welcomeStep2" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h4 class="fw-bold mb-0">İlgini Çeken Toplulukları Seç</h4>
+                            <span id="selectedCommCount" class="badge rounded-pill bg-soft text-muted border">0 seçildi</span>
+                        </div>
+                        <p class="text-muted small mb-3">Ana akışını şekillendirmek için birkaç topluluğa katılabilirsin. İstersen doğrudan geçebilirsin.</p>
+
+                        <div id="welcomeCommunityGrid" class="row g-2 mb-4 overflow-auto" style="max-height: 360px;">
+                            <div class="text-center text-muted small py-4">Topluluklar yükleniyor...</div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <button type="button" id="welcomeBackBtn" class="btn btn-soft rounded-pill px-3"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Geri</button>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button" id="welcomeSkipCommBtn" class="btn btn-soft rounded-pill px-3">Şimdilik Atla</button>
+                                <button type="button" id="welcomeFinishBtn" class="btn btn-primary rounded-pill px-4 fw-semibold shadow-sm">Tamamla ve Başla</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="welcomeAlert" class="alert mt-3 mb-0 d-none" role="alert"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script type="module" src="/js/pages/welcome.js"></script>
+</body>
+</html>

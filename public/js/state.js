@@ -1,4 +1,5 @@
 import { apiFetch, getToken, clearSession } from './api.js';
+import { unsubscribeFromPush } from './push.js';
 
 let currentUser = null;
 let authPromise = null;
@@ -39,6 +40,7 @@ export async function refreshCurrentUser() {
             email_verified: Boolean(currentUser.email_verified),
             has_password: currentUser.has_password !== false,
             google_linked: Boolean(currentUser.google_linked),
+            onboarding_completed: currentUser.onboarding_completed !== false,
             karma: currentUser.karma,
             coins: currentUser.coins,
             avatar_url: currentUser.avatar_url
@@ -61,6 +63,14 @@ export function initAuth({ requireAuth = false } = {}) {
             window.location.href = `/login?next=${next}`;
             return null;
         }
+        if (user && user.onboarding_completed === false) {
+            const p = window.location.pathname.toLowerCase();
+            if (p !== '/welcome' && p !== '/welcome.html' && p !== '/login' && p !== '/login.html') {
+                const next = encodeURIComponent(window.location.pathname + window.location.search);
+                window.location.replace(`/welcome?next=${next}`);
+                return null;
+            }
+        }
         return user;
     });
 }
@@ -73,6 +83,7 @@ export function requireAuthOrRedirect() {
 }
 
 export async function logout() {
+    await unsubscribeFromPush({ silent: true }).catch(() => {});
     try {
         await apiFetch('/auth/logout', { method: 'POST', auth: false });
     } catch {

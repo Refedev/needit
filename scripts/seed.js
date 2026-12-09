@@ -209,6 +209,12 @@ async function seedDatabase({ closeOnFinish = true } = {}) {
              VALUES ($1, $2, 'Renk paleti ve oy butonlarındaki ok geçişi karanlık temada çok temiz duruyor.')`,
             [p3.rows[0].id, userIds.demo_admin]
         );
+
+        await pool.query(
+            `INSERT INTO post_follows (user_id, post_id)
+             SELECT user_id, id FROM posts
+             ON CONFLICT (user_id, post_id) DO NOTHING`
+        );
     }
 
     if (closeOnFinish) {

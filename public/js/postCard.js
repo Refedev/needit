@@ -5,6 +5,34 @@ import { showToast } from './toast.js';
 import { postUrl, communityUrl, profileUrl } from './routes.js';
 import { confirmDialog } from './confirm.js';
 import { bindLightboxDelegation } from './lightbox.js';
+import { isPostVisited, markPostVisited } from './recent.js';
+import { getNsfwMode } from './theme.js';
+
+export function estimateReadingMinutes(htmlOrText) {
+    const text = stripHtml(htmlOrText || '').trim();
+    if (!text) return 0;
+    const words = text.split(/\s+/).filter(Boolean).length;
+    if (words < 120) return 0;
+    return Math.max(1, Math.round(words / 200));
+}
+
+export async function shareUrlWithFallback({ title = 'Needit', url }) {
+    const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (isCoarsePointer && typeof navigator.share === 'function') {
+        try {
+            await navigator.share({ title, url });
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+        }
+    }
+    try {
+        await navigator.clipboard.writeText(url);
+        showToast('Bağlantı kopyalandı!', 'success');
+    } catch {
+        showToast(url, 'info');
+    }
+}
 
 function ensureReportModal() {
     if (document.getElementById('reportModal')) return;
@@ -256,10 +284,29 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
     const voteStateClass = post.user_vote === 1 ? 'is-upvoted' : (post.user_vote === -1 ? 'is-downvoted' : '');
     const savedIconClass = post.is_saved ? 'bi-bookmark-fill' : 'bi-bookmark';
     const savedPillClass = post.is_saved ? 'is-saved' : '';
+    const followIconClass = post.is_following ? 'bi-bell-fill' : 'bi-bell';
+    const followPillClass = post.is_following ? 'is-following' : '';
+    const followTitle = post.is_following ? 'Takip ediliyor (yeni yorumlarda bildirim)' : 'Gönderiyi takip et (yeni yorumlarda bildirim al)';
+    const nsfwMode = getNsfwMode();
+    const visitedClass = isPostVisited(post.id) ? 'is-visited' : '';
+    const readMinutes = estimateReadingMinutes(post.content);
+    const readTimeHtml = readMinutes > 0 ? `<span>&middot; ~${readMinutes} dk okuma</span>` : '';
+
+    if (post.is_nsfw && nsfwMode === 'hide') {
+        return `
+        <article class="post-card post-card-nsfw-hidden p-3 d-flex align-items-center justify-content-between gap-2" data-post-id="${post.id}">
+            <div class="d-flex align-items-center gap-2 small text-muted min-w-0">
+                <span class="badge rounded-pill badge-nsfw">NSFW</span>
+                <span class="text-truncate">Tercihiniz gereği akışta gizlendi${post.community_name ? ` (n/${escapeHtml(post.community_name)})` : ''}.</span>
+            </div>
+            <a href="${link}" class="btn btn-sm btn-soft rounded-pill px-3 flex-shrink-0">Göster</a>
+        </article>`;
+    }
 
     if (viewMode === 'compact') {
         const firstImg = (post.media || []).find((m) => m.type === 'image');
         const thumbUrl = firstImg ? safeUrl(firstImg.url) : safeUrl(post.link_preview?.image);
+        const hideThumb = (post.is_nsfw && nsfwMode !== 'show') || post.is_spoiler;
         return `
         <article class="post-card post-card-compact p-2 px-3 d-flex align-items-center gap-3" data-post-id="${post.id}">
             <div class="vote-controls vote-controls-sm flex-shrink-0 ${voteStateClass}" data-stop-card="true">
@@ -267,19 +314,20 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
                 <span class="vote-score" data-score-for="${post.id}">${post.score}</span>
                 <button type="button" class="vote-btn downvote ${downActive}" data-action="vote" data-vote="-1" data-post-id="${post.id}" aria-label="Aşağı Oy"><i class="bi bi-shift${downActive ? '-fill' : ''} vote-arrow-down"></i></button>
             </div>
-            ${thumbUrl && !post.is_nsfw && !post.is_spoiler
+            ${thumbUrl && !hideThumb
                 ? `<img src="${escapeHtml(thumbUrl)}" class="post-thumb rounded-2 flex-shrink-0" loading="lazy" alt="">`
                 : `<div class="post-thumb post-thumb-icon rounded-2 flex-shrink-0"><i class="bi bi-${post.type === 'poll' ? 'bar-chart' : (post.type === 'link' ? 'link-45deg' : 'file-text')}"></i></div>`
             }
             <div class="flex-grow-1 min-w-0">
                 <div class="d-flex align-items-center gap-1 flex-wrap mb-1 post-title-link">
                     ${communityBadge}
-                    <a href="${link}" class="fw-bold text-decoration-none text-truncate" style="color:var(--text-main); max-width:100%;">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
+                    <a href="${link}" class="fw-bold text-decoration-none text-truncate ${visitedClass}" style="color:var(--text-main); max-width:100%;">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
                     ${flagsHtml}
                 </div>
                 <div class="small text-muted d-flex align-items-center gap-2 flex-wrap">
                     <a href="${profileUrl(post.username)}" class="text-muted text-decoration-none" data-stop-card="true">u/${escapeHtml(post.username)}</a>
                     <span>&middot; ${formatRelativeTime(post.created_at)}</span>
+                    ${readTimeHtml}
                     <a href="${link}#comments" class="text-muted text-decoration-none"><i class="bi bi-chat-text me-1"></i>${post.comment_count || 0}</a>
                 </div>
             </div>
@@ -291,6 +339,7 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
     if (viewMode === 'classic') {
         const firstImg = parseMedia(post).find((m) => m.type === 'image');
         const thumbUrl = firstImg ? safeUrl(firstImg.url) : safeUrl(post.link_preview?.image);
+        const hideThumb = (post.is_nsfw && nsfwMode !== 'show') || post.is_spoiler;
         return `
         <article class="post-card post-card-classic" data-post-id="${post.id}">
             <div class="classic-vote-rail ${voteStateClass}" data-stop-card="true">
@@ -303,7 +352,7 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
                 </button>
             </div>
             <div class="flex-grow-1 min-w-0 p-3 d-flex align-items-start gap-3">
-                ${thumbUrl && !post.is_nsfw && !post.is_spoiler
+                ${thumbUrl && !hideThumb
                     ? `<img src="${escapeHtml(thumbUrl)}" class="classic-thumb d-none d-sm-block" loading="lazy" alt="">`
                     : `<div class="classic-thumb classic-thumb-icon d-none d-sm-flex"><i class="bi bi-${post.type === 'poll' ? 'bar-chart-fill' : (post.type === 'link' ? 'link-45deg' : 'file-richtext')}"></i></div>`
                 }
@@ -312,9 +361,10 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
                         ${communityBadge}
                         <a href="${profileUrl(post.username)}" class="text-muted text-decoration-none fw-medium" data-stop-card="true">u/${escapeHtml(post.username)}</a>
                         <span>&middot; ${formatRelativeTime(post.created_at)} ${editedHtml}</span>
+                        ${readTimeHtml}
                     </div>
                     <h6 class="fw-bold mb-1 post-title-link">
-                        <a href="${link}" class="text-decoration-none">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
+                        <a href="${link}" class="text-decoration-none ${visitedClass}">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
                     </h6>
                     ${flagsHtml ? `<div class="d-flex flex-wrap gap-1 mb-1">${flagsHtml}</div>` : ''}
                     ${snippet ? `<p class="mb-2 post-snippet small">${escapeHtml(snippet.slice(0, 140))}${snippet.length > 140 ? '...' : ''}</p>` : ''}
@@ -325,6 +375,9 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
                         <span class="action-pill action-pill-sm action-pill-static" title="Ödüller">
                             <i class="bi bi-gift"></i><span>${post.award_count || 0}</span>
                         </span>
+                        <button type="button" class="icon-pill ${followPillClass}" style="width:28px;height:28px;" data-action="follow-post" data-post-id="${post.id}" title="${followTitle}" aria-label="Gönderiyi Takip Et">
+                            <i class="bi ${followIconClass}"></i>
+                        </button>
                         <button type="button" class="icon-pill ${savedPillClass}" style="width:28px;height:28px;" data-action="save" data-post-id="${post.id}" title="Kaydet" aria-label="Kaydet">
                             <i class="bi ${savedIconClass}"></i>
                         </button>
@@ -349,7 +402,7 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
         ${renderMediaGallery(post)}
     `;
 
-    const needsBlur = post.is_nsfw || post.is_spoiler;
+    const needsBlur = (post.is_nsfw && nsfwMode !== 'show') || post.is_spoiler;
     const wrappedBody = needsBlur
         ? `<div class="spoiler-wrap" data-spoiler-wrap="${post.id}">
                <div class="spoiler-blur">${bodyContentHtml}</div>
@@ -372,7 +425,7 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
                         ${communityBadge}
                         <a href="${profileUrl(post.username)}" class="username text-decoration-none small" data-stop-card="true">u/${escapeHtml(post.username)}</a>
                     </div>
-                    <span class="time">${formatRelativeTime(post.created_at)} ${editedHtml}</span>
+                    <span class="time">${formatRelativeTime(post.created_at)} ${editedHtml} ${readTimeHtml}</span>
                 </div>
             </div>
             <div class="dropdown" data-stop-card="true">
@@ -394,7 +447,7 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
 
         <div class="px-3 pb-2">
             <h5 class="fw-bold mb-1 post-title-link">
-                <a href="${link}" class="text-decoration-none">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
+                <a href="${link}" class="text-decoration-none ${visitedClass}">${escapeHtml(post.title || 'Başlıksız Gönderi')}</a>
             </h5>
             ${flagsHtml ? `<div class="d-flex flex-wrap gap-1 mt-1">${flagsHtml}</div>` : ''}
         </div>
@@ -423,6 +476,9 @@ export function renderPostCard(post, { viewMode = 'card' } = {}) {
             </div>
 
             <div class="d-flex align-items-center gap-2" data-stop-card="true">
+                <button type="button" class="icon-pill ${followPillClass}" data-action="follow-post" data-post-id="${post.id}" title="${followTitle}" aria-label="Gönderiyi Takip Et">
+                    <i class="bi ${followIconClass}"></i>
+                </button>
                 <button type="button" class="icon-pill ${savedPillClass}" data-action="save" data-post-id="${post.id}" title="Kaydet" aria-label="Kaydet">
                     <i class="bi ${savedIconClass}"></i>
                 </button>
@@ -471,12 +527,21 @@ export function attachPostListHandlers(container, { onDeleted, onChanged } = {})
         if (icon) icon.className = saved ? 'bi bi-bookmark-fill' : 'bi bi-bookmark';
     };
 
+    const applyFollowUi = (btn, following) => {
+        if (!btn) return;
+        btn.classList.toggle('is-following', Boolean(following));
+        btn.title = following ? 'Takip ediliyor (yeni yorumlarda bildirim)' : 'Gönderiyi takip et (yeni yorumlarda bildirim al)';
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = following ? 'bi bi-bell-fill' : 'bi bi-bell';
+    };
+
     container.addEventListener('click', async (e) => {
         const actionBtn = e.target.closest('[data-action]');
         if (!actionBtn) {
             if (e.target.closest('[data-stop-card]') || e.target.closest('a, button, video, input')) return;
             const card = e.target.closest('.post-card[data-post-id]');
             if (card) {
+                markPostVisited(card.dataset.postId);
                 const titleLink = card.querySelector('.post-title-link a');
                 window.location.href = titleLink ? titleLink.getAttribute('href') : `/comments/${card.dataset.postId}`;
             }
@@ -496,12 +561,8 @@ export function attachPostListHandlers(container, { onDeleted, onChanged } = {})
         if (action === 'share') {
             const rel = actionBtn.dataset.postHref || `/comments/${postId}`;
             const url = `${window.location.origin}${rel}`;
-            try {
-                await navigator.clipboard.writeText(url);
-                showToast('Gönderi bağlantısı kopyalandı!', 'success');
-            } catch {
-                showToast(url, 'info');
-            }
+            const cardTitle = actionBtn.closest('.post-card')?.querySelector('.post-title-link a')?.textContent?.trim() || 'Needit';
+            await shareUrlWithFallback({ title: cardTitle, url });
             return;
         }
 
@@ -554,6 +615,30 @@ export function attachPostListHandlers(container, { onDeleted, onChanged } = {})
             } catch (err) {
                 applyVoteUi(card, postId, prevScore, prevVote);
                 showToast(err.message || 'Oy verilemedi.', 'danger');
+            } finally {
+                delete actionBtn.dataset.busy;
+            }
+            return;
+        }
+
+        if (action === 'follow-post') {
+            if (!requireAuthOrRedirect()) return;
+            if (actionBtn.dataset.busy === '1') return;
+            const wasFollowing = actionBtn.classList.contains('is-following');
+            actionBtn.dataset.busy = '1';
+            applyFollowUi(actionBtn, !wasFollowing);
+            try {
+                const res = await apiFetch(`/posts/${postId}/follow`, { method: 'POST' });
+                applyFollowUi(actionBtn, Boolean(res.following));
+                showToast(
+                    res.following
+                        ? 'Gönderi takip edildi. Yeni yorumlarda bildirim alacaksın.'
+                        : 'Gönderi takibi bırakıldı.',
+                    res.following ? 'success' : 'info'
+                );
+            } catch (err) {
+                applyFollowUi(actionBtn, wasFollowing);
+                showToast(err.message || 'İşlem başarısız.', 'danger');
             } finally {
                 delete actionBtn.dataset.busy;
             }

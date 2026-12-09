@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Needit - Ayarlar &amp; Geri Bildirim</title>
+    <!-- OG_META -->
+    <meta name="theme-color" content="#0b0d14">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <link rel="manifest" href="/manifest.json">
+    <script src="/js/theme-init.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<header id="appNavbar"></header>
+
+<div class="container mt-3 mt-md-4 pb-5" style="max-width: 1040px;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div class="d-flex align-items-center gap-2">
+            <span class="brand-mark" style="width:38px;height:38px;border-radius:11px;font-size:1.1rem;"><i class="bi bi-sliders" aria-hidden="true"></i></span>
+            <div>
+                <div class="d-flex align-items-center gap-2">
+                    <h4 class="fw-bold mb-0">Ayarlar</h4>
+                    <span class="badge rounded-pill bg-primary-subtle text-primary">Deneme Sürümü</span>
+                </div>
+                <div class="small text-muted">Hesap, görünüm, bildirimler ve açık geri bildirim merkezi.</div>
+            </div>
+        </div>
+        <button type="button" id="jumpFeedbackBtn" class="btn btn-soft btn-sm rounded-pill px-3 fw-semibold">
+            <i class="bi bi-megaphone me-1" aria-hidden="true"></i>Geri Bildirim Gönder
+        </button>
+    </div>
+
+    <div class="row g-4 align-items-start">
+        <!-- Settings Navigation -->
+        <aside class="col-12 col-lg-3">
+            <div class="card rounded-4 sticky-sidebar">
+                <div class="card-body p-2">
+                    <div class="d-flex flex-row flex-lg-column gap-1 overflow-auto" role="tablist">
+                        <button type="button" class="settings-nav-btn active" data-settings-tab="account">
+                            <i class="bi bi-person-gear" aria-hidden="true"></i>
+                            <span>Hesap &amp; Profil</span>
+                        </button>
+                        <button type="button" class="settings-nav-btn" data-settings-tab="appearance">
+                            <i class="bi bi-palette" aria-hidden="true"></i>
+                            <span>Görünüm &amp; Akış</span>
+                        </button>
+                        <button type="button" class="settings-nav-btn" data-settings-tab="notifications">
+                            <i class="bi bi-bell" aria-hidden="true"></i>
+                            <span>Bildirimler</span>
+                        </button>
+                        <button type="button" class="settings-nav-btn" data-settings-tab="privacy">
+                            <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                            <span>Veri &amp; Gizlilik</span>
+                        </button>
+                        <button type="button" class="settings-nav-btn" data-settings-tab="feedback">
+                            <i class="bi bi-megaphone" aria-hidden="true"></i>
+                            <span>Geri Bildirim</span>
+                            <span class="badge rounded-pill bg-primary-subtle text-primary ms-lg-auto" style="font-size: 0.68rem;">Beta</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="col-12 col-lg-9">
+            <!-- 1. Account & Profile -->
+            <section id="settingsPaneAccount" class="card rounded-4">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1">Hesap &amp; Profil</h5>
+                    <p class="text-muted small mb-4">Profil biyografin, e-posta doğrulaman ve giriş güvenlik ayarların.</p>
+
+                    <div id="accountGuestPrompt" class="d-none text-center py-4">
+                        <div class="empty-state-icon mb-3"><i class="bi bi-person-lock" aria-hidden="true"></i></div>
+                        <h6 class="fw-bold mb-1">Hesap ayarları için giriş yapmalısın</h6>
+                        <p class="text-muted small mb-3">Giriş yapmadan da Görünüm tercihlerini değiştirebilir veya Beta Geri Bildirim bırakabilirsin.</p>
+                        <div class="d-flex justify-content-center flex-wrap gap-2">
+                            <a href="/login?next=%2Fsettings" class="btn btn-primary rounded-pill px-4 fw-semibold">Giriş Yap / Kayıt Ol</a>
+                            <button type="button" class="btn btn-soft rounded-pill px-3" data-switch-tab="feedback"><i class="bi bi-megaphone me-1" aria-hidden="true"></i>Geri Bildirim Yaz</button>
+                        </div>
+                    </div>
+
+                    <div id="accountAuthedContent" class="d-none">
+                        <div class="welcome-preview-card mb-4">
+                            <img id="settingsAvatar" src="" alt="Avatar" class="rounded-circle object-fit-cover d-none border" style="width: 50px; height: 50px;">
+                            <div id="settingsAvatarFallback" class="post-avatar mb-0" style="width: 50px; height: 50px; font-size: 1.2rem;">U</div>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+                                    <span id="settingsUsername" class="fw-bold">u/kullanici</span>
+                                    <span id="settingsGoogleBadge" class="badge rounded-pill bg-soft text-muted border d-none"><i class="bi bi-google me-1" aria-hidden="true"></i>Google bağlı</span>
+                                    <span id="settingsEmailBadge" class="badge rounded-pill bg-soft text-muted border">Eklenmedi</span>
+                                    <button type="button" id="settingsResendVerifyBtn" class="btn btn-link btn-sm p-0 text-decoration-none d-none">Tekrar Gönder</button>
+                                </div>
+                                <div id="settingsEmailText" class="small text-muted text-truncate"></div>
+                            </div>
+                            <a id="settingsProfileLink" href="/u/me" class="btn btn-soft btn-sm rounded-pill px-3 text-nowrap">Profili Gör</a>
+                        </div>
+
+                        <form id="settingsBioForm" class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label small fw-semibold mb-0" for="settingsBioInput">Biyografi</label>
+                                <span id="settingsBioCounter" class="small text-muted">0 / 300</span>
+                            </div>
+                            <textarea id="settingsBioInput" class="form-control bg-soft mb-2" rows="2" maxlength="300" placeholder="Kendinden kısaca bahset..."></textarea>
+                            <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">Biyografiyi Kaydet</button>
+                        </form>
+
+                        <hr>
+
+                        <form id="settingsEmailForm" class="mb-4">
+                            <h6 class="fw-bold small mb-2">E-posta Adresi</h6>
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-6">
+                                    <input type="email" id="settingsEmailInput" class="form-control bg-soft" maxlength="255" placeholder="ornek@alanadi.com" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <input type="password" id="settingsEmailPassword" class="form-control bg-soft" placeholder="Onay için mevcut şifre" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-soft btn-sm rounded-pill px-4">E-postayı Kaydet</button>
+                        </form>
+
+                        <hr>
+
+                        <form id="settingsPasswordForm">
+                            <h6 id="settingsPasswordTitle" class="fw-bold small mb-2">Şifre Değiştir</h6>
+                            <p id="settingsGoogleNoPassHint" class="text-muted small mb-2 d-none">Google ile giriş yapıyorsunuz. Şifre ile giriş, e-posta değişikliği veya hesap silme için buradan bir şifre oluşturabilirsiniz.</p>
+                            <div class="row g-2 mb-2">
+                                <div id="settingsCurrentPassWrap" class="col-md-6">
+                                    <input type="password" id="settingsCurrentPass" class="form-control bg-soft" placeholder="Mevcut şifre" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <input type="password" id="settingsNewPass" class="form-control bg-soft" placeholder="Yeni şifre (min 6 karakter)" minlength="6" required>
+                                </div>
+                            </div>
+                            <button type="submit" id="settingsPasswordBtn" class="btn btn-soft btn-sm rounded-pill px-4">Şifreyi Güncelle</button>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. Appearance & Feed -->
+            <section id="settingsPaneAppearance" class="card rounded-4 d-none">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1">Görünüm &amp; Akış</h5>
+                    <p class="text-muted small mb-4">Tema, gönderi kartı düzeni ve tarayıcı yerel önbellek tercihleri.</p>
+
+                    <div class="mb-4">
+                        <div class="small fw-semibold mb-2">Renk Teması</div>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-theme-choice="system">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-circle-half text-primary me-2" aria-hidden="true"></i>Sistem</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Cihaz temasını otomatik takip et.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-theme-choice="light">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-sun-fill text-warning me-2" aria-hidden="true"></i>Açık Tema</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Aydınlık ve ferah gündüz görünümü.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-theme-choice="dark">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-moon-stars-fill text-primary me-2" aria-hidden="true"></i>Obsidian Dark</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Göz yormayan koyu gece görünümü.</div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="small fw-semibold mb-2">Akış Görünüm Modu</div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-view-choice="card">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-card-heading me-2" aria-hidden="true"></i>Kart Görünümü</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Geniş önizlemeli medya ve metin kartları.</div>
+                                </button>
+                            </div>
+                            <div class="col-6">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-view-choice="classic">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-list-ul me-2" aria-hidden="true"></i>Klasik Kompakt</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Tek ekranda daha fazla başlık ve hızlı tarama.</div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="small fw-semibold mb-2">Yazı Boyutu &amp; Yoğunluk</div>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-density-choice="compact">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-arrows-collapse me-2" aria-hidden="true"></i>Kompakt</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Daha sıkı kart aralığı ve bilgi yoğunluğu.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-density-choice="normal">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-aspect-ratio me-2" aria-hidden="true"></i>Standart</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Dengeli varsayılan okuma düzeni.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-density-choice="comfortable">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-type me-2" aria-hidden="true"></i>Geniş &amp; Rahat</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Daha büyük metin ve ferah boşluklar.</div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <div class="small fw-semibold mb-2">NSFW İçerik Tercihi</div>
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-nsfw-choice="blur">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-eye-slash me-2" aria-hidden="true"></i>Bulanıklaştır</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Tıklayana kadar içeriği bulanık tut.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-nsfw-choice="hide">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-shield-slash me-2" aria-hidden="true"></i>Akışta Gizle</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">Akış listesinde kart önizlemesini sakla.</div>
+                                </button>
+                            </div>
+                            <div class="col-md-4">
+                                <button type="button" class="settings-choice-card w-100 text-start" data-nsfw-choice="show">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <span class="fw-bold small"><i class="bi bi-eye me-2" aria-hidden="true"></i>Doğrudan Göster</span>
+                                        <i class="bi bi-check-circle-fill text-primary choice-check" aria-hidden="true"></i>
+                                    </div>
+                                    <div class="small text-muted">NSFW bulanıklığını kapat.</div>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr>
+
+                    <div>
+                        <h6 class="fw-bold small mb-2">Yerel Tarayıcı Verileri</h6>
+                        <p class="text-muted small mb-3">Bu tarayıcıda saklanan son aramaları, son ziyaret edilen gönderileri ve gönderi taslağını tek tıkla temizleyebilirsin.</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" id="clearRecentSearchesBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-search me-1" aria-hidden="true"></i>Son Aramaları Temizle</button>
+                            <button type="button" id="clearRecentPostsBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>Son Gezilenleri Temizle</button>
+                            <button type="button" id="clearPostDraftBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-eraser me-1" aria-hidden="true"></i>Gönderi Taslağını Sil</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. Notifications -->
+            <section id="settingsPaneNotifications" class="card rounded-4 d-none">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1">Bildirim Tercihleri</h5>
+                    <p class="text-muted small mb-4">Hangi etkinliklerde uygulama içi bildirim almak istediğini seç.</p>
+
+                    <div id="notifGuestPrompt" class="d-none text-center py-4">
+                        <p class="text-muted small mb-3">Bildirim tercihlerini düzenlemek için hesabına giriş yapmalısın.</p>
+                        <a href="/login?next=%2Fsettings%3Ftab%3Dnotifications" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">Giriş Yap</a>
+                    </div>
+
+                    <form id="settingsNotifForm" class="d-none">
+                        <div class="p-3 rounded-3 bg-soft border mb-4" id="pushNotifCard">
+                            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <i class="bi bi-bell-fill text-primary" aria-hidden="true"></i>
+                                        <span class="fw-bold small">Anlık Bildirimler (PWA &amp; Masaüstü)</span>
+                                        <span id="pushStatusBadge" class="badge rounded-pill text-bg-secondary">Kontrol ediliyor...</span>
+                                    </div>
+                                    <p id="pushStatusDesc" class="text-muted small mb-0">
+                                        Takip ettiğin gönderilere gelen yeni yorumlar ve özel mesajlar (DM) için uygulama kapalıyken veya masaüstü sekmesi açıkken anlık bildirim al.
+                                    </p>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <button type="button" id="pushToggleBtn" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold" disabled>
+                                        <i class="bi bi-bell me-1" aria-hidden="true"></i>Bildirimleri Aç
+                                    </button>
+                                    <button type="button" id="pushTestBtn" class="btn btn-soft btn-sm rounded-pill px-3 d-none">
+                                        <i class="bi bi-send me-1" aria-hidden="true"></i>Test Gönder
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-4 small">
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="comment" checked> Takip edilen gönderilere yorumlar</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="reply" checked> Yorum yanıtları</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="dm" checked> Özel mesajlar (DM)</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="mention" checked> Bahsetmeler (u/)</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="upvote" checked> Beğeni / Oy</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="award" checked> Ödüller</label></div>
+                            <div class="col-sm-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-settings-notif="follow" checked> Yeni takipçiler</label></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">Tercihleri Kaydet</button>
+                    </form>
+                </div>
+            </section>
+
+            <!-- 4. Privacy & Data -->
+            <section id="settingsPanePrivacy" class="card rounded-4 d-none">
+                <div class="card-body p-4">
+                    <h5 class="fw-bold mb-1">Veri &amp; Gizlilik</h5>
+                    <p class="text-muted small mb-4">Hesap verilerini dışa aktar, oturumu kapat veya hesabını kalıcı olarak sil.</p>
+
+                    <div id="privacyGuestPrompt" class="d-none text-center py-4">
+                        <p class="text-muted small mb-3">Veri dışa aktarma ve hesap yönetimi için giriş yapmalısın.</p>
+                        <a href="/login?next=%2Fsettings%3Ftab%3Dprivacy" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">Giriş Yap</a>
+                    </div>
+
+                    <div id="privacyAuthedContent" class="d-none">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                            <div>
+                                <h6 class="fw-bold small mb-0">Verilerini İndir</h6>
+                                <span class="text-muted small">Profil, gönderi, yorum ve topluluk bilgilerinin JSON yedeğini al.</span>
+                            </div>
+                            <button type="button" id="settingsExportBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-download me-1" aria-hidden="true"></i>JSON İndir</button>
+                        </div>
+
+                        <hr>
+
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                            <div>
+                                <h6 class="fw-bold small mb-0">Oturumu Kapat</h6>
+                                <span class="text-muted small">Mevcut tarayıcı oturumundan güvenli çıkış yap.</span>
+                            </div>
+                            <button type="button" id="settingsLogoutBtn" class="btn btn-soft btn-sm rounded-pill px-3 text-danger"><i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>Çıkış Yap</button>
+                        </div>
+
+                        <hr>
+
+                        <form id="settingsDeleteAccountForm">
+                            <h6 class="fw-bold small text-danger mb-1">Hesabı Kalıcı Olarak Sil</h6>
+                            <p class="text-muted small mb-2">Bu işlem geri alınamaz; tüm gönderilerin ve yorumların kalıcı olarak silinir.</p>
+                            <div class="d-flex flex-wrap gap-2">
+                                <input type="password" id="settingsDeletePassword" class="form-control form-control-sm bg-soft" style="max-width: 280px;" placeholder="Onaylamak için şifreniz" required>
+                                <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 text-nowrap">Hesabı Sil</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 5. Open Beta Feedback Center -->
+            <section id="settingsPaneFeedback" class="card rounded-4 d-none">
+                <div class="card-body p-4">
+                    <div class="settings-beta-callout mb-4">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="welcome-feature-icon"><i class="bi bi-megaphone-fill" aria-hidden="true"></i></div>
+                            <div>
+                                <div class="fw-bold small mb-1">Needit Deneme Sürümü — Açık Geri Bildirim Panosu</div>
+                                <div class="text-muted small">Karşılaştığın hataları, fikirlerini ve tasarım önerilerini doğrudan paylaşabilirsin. Deneme sürümünde panodaki tüm bildirimler şeffaf olarak listelenir; üye olarak bildirimlere oy verebilirsin.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="feedbackForm" class="mb-4">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold d-block">Kategori</label>
+                            <input type="hidden" id="feedbackCategory" value="bug">
+                            <div class="d-flex flex-wrap gap-2" id="feedbackCategoryPills">
+                                <button type="button" class="fb-category-pill active" data-fb-category="bug"><i class="bi bi-bug me-1" aria-hidden="true"></i>Hata Bildirimi</button>
+                                <button type="button" class="fb-category-pill" data-fb-category="feature"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Özellik İsteği</button>
+                                <button type="button" class="fb-category-pill" data-fb-category="ux"><i class="bi bi-layout-wtf me-1" aria-hidden="true"></i>Tasarım / UX</button>
+                                <button type="button" class="fb-category-pill" data-fb-category="other"><i class="bi bi-chat-square-text me-1" aria-hidden="true"></i>Genel</button>
+                            </div>
+                        </div>
+
+                        <div id="feedbackGuestNameWrap" class="mb-3 d-none">
+                            <label class="form-label small fw-semibold" for="feedbackAuthorName">Görünen Ad (Opsiyonel — Misafir)</label>
+                            <input type="text" id="feedbackAuthorName" class="form-control bg-soft" maxlength="40" placeholder="Misafir">
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="feedbackTitle">Başlık</label>
+                            <input type="text" id="feedbackTitle" class="form-control bg-soft" minlength="3" maxlength="120" required placeholder="Örn: Mobilde bildirim menüsü taşıyor">
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label small fw-semibold mb-0" for="feedbackMessage">Detaylı Açıklama</label>
+                                <span id="feedbackMsgCounter" class="small text-muted">0 / 2000</span>
+                            </div>
+                            <textarea id="feedbackMessage" class="form-control bg-soft" rows="3" minlength="5" maxlength="2000" required placeholder="Neyi iyileştirebiliriz veya hatayı nasıl yeniden üretebiliriz?"></textarea>
+                        </div>
+
+                        <div class="row g-3 align-items-end mb-3">
+                            <div class="col-md-7">
+                                <label class="form-label small fw-semibold" for="feedbackPageUrl">İlgili Sayfa / URL (Opsiyonel)</label>
+                                <input type="text" id="feedbackPageUrl" class="form-control bg-soft" maxlength="300" placeholder="/login veya https://...">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold d-block">Deneyim Puanı (Opsiyonel)</label>
+                                <div class="d-flex align-items-center gap-1">
+                                    <button type="button" class="fb-star-btn" data-fb-rating="1" aria-label="1 yıldız"><i class="bi bi-star-fill" aria-hidden="true"></i></button>
+                                    <button type="button" class="fb-star-btn" data-fb-rating="2" aria-label="2 yıldız"><i class="bi bi-star-fill" aria-hidden="true"></i></button>
+                                    <button type="button" class="fb-star-btn" data-fb-rating="3" aria-label="3 yıldız"><i class="bi bi-star-fill" aria-hidden="true"></i></button>
+                                    <button type="button" class="fb-star-btn" data-fb-rating="4" aria-label="4 yıldız"><i class="bi bi-star-fill" aria-hidden="true"></i></button>
+                                    <button type="button" class="fb-star-btn" data-fb-rating="5" aria-label="5 yıldız"><i class="bi bi-star-fill" aria-hidden="true"></i></button>
+                                    <span id="feedbackRatingLabel" class="small text-muted ms-2">Seçilmedi</span>
+                                    <button type="button" id="clearFeedbackRatingBtn" class="btn btn-link btn-sm p-0 text-muted ms-1 d-none" aria-label="Puanı temizle"><i class="bi bi-x-circle" aria-hidden="true"></i></button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button type="submit" id="feedbackSubmitBtn" class="btn btn-primary rounded-pill px-4 fw-semibold shadow-sm">
+                            <i class="bi bi-send me-1" aria-hidden="true"></i>Geri Bildirimi Gönder
+                        </button>
+                    </form>
+
+                    <hr class="my-4">
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div class="d-flex flex-wrap gap-1" id="feedbackFilterPills">
+                            <button type="button" class="flair-filter-pill active" data-fb-filter="all">Tümü (<span data-fb-count="all">0</span>)</button>
+                            <button type="button" class="flair-filter-pill" data-fb-filter="bug">Hata (<span data-fb-count="bug">0</span>)</button>
+                            <button type="button" class="flair-filter-pill" data-fb-filter="feature">Özellik (<span data-fb-count="feature">0</span>)</button>
+                            <button type="button" class="flair-filter-pill" data-fb-filter="ux">UX (<span data-fb-count="ux">0</span>)</button>
+                            <button type="button" class="flair-filter-pill" data-fb-filter="other">Genel (<span data-fb-count="other">0</span>)</button>
+                        </div>
+                        <select id="feedbackSortSelect" class="form-select form-select-sm bg-soft" style="width: auto;">
+                            <option value="new">En Yeni</option>
+                            <option value="top">En Çok Oy Alan</option>
+                        </select>
+                    </div>
+
+                    <div id="feedbackListContainer" class="d-flex flex-column gap-2">
+                        <div class="text-center text-muted small py-4">Geri bildirimler yükleniyor...</div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="/js/pages/settings.js"></script>
+</body>
+</html>

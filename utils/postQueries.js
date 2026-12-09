@@ -18,6 +18,7 @@ function formatBasePostRow(row) {
         award_count: Number(row.award_count || 0),
         user_vote: row.user_vote !== null && row.user_vote !== undefined ? Number(row.user_vote) : 0,
         is_saved: Boolean(row.is_saved),
+        is_following: Boolean(row.is_following),
         is_hidden: Boolean(row.is_hidden),
         is_edited: Boolean(row.is_edited),
         is_pinned: Boolean(row.is_pinned),

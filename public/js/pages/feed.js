@@ -1,15 +1,17 @@
 import { apiFetch } from '../api.js';
 import { initAuth, getCurrentUser, requireAuthOrRedirect } from '../state.js';
 import { renderNavbar } from '../navbar.js';
-import { initRealtime } from '../dm.js';
+import { initRealtime, openDmModal, onSocketEvent } from '../dm.js';
 import { renderPostCard, attachPostListHandlers, renderSkeletonCards } from '../postCard.js';
 import { escapeHtml, safeUrl } from '../sanitize.js';
 import { showToast } from '../toast.js';
 import { communityUrl } from '../routes.js';
 import { initShortcuts, resetShortcutSelection } from '../shortcuts.js';
-import { openDmModal } from '../dm.js';
 import { renderRecentPostsWidget, clearRecentPosts } from '../recent.js';
 import { confirmDialog } from '../confirm.js';
+import { openCreateCommunityModal } from '../createCommunityModal.js';
+
+let pendingNewPosts = 0;
 
 const customFeedMatch = window.location.pathname.match(/^\/m\/(\d+)/i);
 const initialCustomFeedId = customFeedMatch ? Number(customFeedMatch[1]) : null;
@@ -90,9 +92,10 @@ async function loadCommunities() {
         }
 
         if (mobileChips) {
-            mobileChips.innerHTML = communities.slice(0, 8).map((c) => `
-                <a href="${communityUrl(c.name)}" class="btn btn-sm btn-soft rounded-pill text-nowrap">
-                    n/${escapeHtml(c.name)}
+            mobileChips.innerHTML = communities.slice(0, 10).map((c) => `
+                <a href="${communityUrl(c.name)}" class="mobile-comm-chip">
+                    <span class="mobile-comm-dot" style="background:${escapeHtml(c.banner_color || '#ea4c14')};"></span>
+                    <span>n/${escapeHtml(c.name)}</span>
                 </a>
             `).join('');
         }
@@ -339,33 +342,18 @@ function bindFeedEvents() {
     });
 
     document.getElementById('openCreateCommunityBtn')?.addEventListener('click', () => {
-        if (!requireAuthOrRedirect()) return;
-        window.bootstrap.Modal.getOrCreateInstance(document.getElementById('createCommunityModal')).show();
+        openCreateCommunityModal();
     });
 
     document.getElementById('mobileCreateCommunityBtn')?.addEventListener('click', () => {
-        if (!requireAuthOrRedirect()) return;
-        window.bootstrap.Modal.getOrCreateInstance(document.getElementById('createCommunityModal')).show();
+        openCreateCommunityModal();
     });
 
-    document.getElementById('createCommunityForm')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = document.getElementById('commName').value.trim().toLowerCase();
-        const display_name = document.getElementById('commDisplayName').value.trim();
-        const description = document.getElementById('commDescription').value.trim();
-        const banner_color = document.getElementById('commColor').value;
-
-        try {
-            const created = await apiFetch('/communities', {
-                method: 'POST',
-                body: { name, display_name, description, banner_color }
-            });
-            window.bootstrap.Modal.getOrCreateInstance(document.getElementById('createCommunityModal')).hide();
-            showToast(`n/${created.name} topluluğu oluşturuldu!`, 'success');
-            window.location.href = communityUrl(created.name);
-        } catch (err) {
-            showToast(err.message || 'Topluluk oluşturulamadı.', 'danger');
-        }
+    document.getElementById('liveNewPostsBtn')?.addEventListener('click', () => {
+        pendingNewPosts = 0;
+        document.getElementById('liveNewPostsBtn')?.classList.add('d-none');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        void loadPosts();
     });
 
     document.getElementById('trendingCommunities')?.addEventListener('click', async (e) => {
@@ -403,6 +391,21 @@ function bindFeedEvents() {
     await initAuth();
     renderNavbar();
     initRealtime();
+
+    onSocketEvent('new_post', (data) => {
+        const me = getCurrentUser();
+        if (data && me && Number(data.user_id) === Number(me.id)) return;
+        pendingNewPosts += 1;
+        const btn = document.getElementById('liveNewPostsBtn');
+        const txt = document.getElementById('liveNewPostsText');
+        if (btn && txt) {
+            txt.textContent = pendingNewPosts === 1
+                ? '1 yeni gönderi paylaşıldı — Akışı yenile'
+                : `${pendingNewPosts} yeni gönderi — Akışı yenile`;
+            btn.classList.remove('d-none');
+        }
+    });
+
     renderComposerOrGuestBanner();
     bindFeedEvents();
     await Promise.all([loadCommunities(), loadCustomFeeds(), loadActiveCustomFeedBanner(), loadPosts()]);

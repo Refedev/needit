@@ -1,6 +1,33 @@
 const { emitToUser } = require('../socket');
+const { sendPushToUser } = require('./webPush');
 
-async function createNotification(dbClient, io, { userId, actorId, type, postId = null, commentId = null, message }) {
+function getPushTitleForType(type) {
+    switch (type) {
+        case 'comment':
+            return 'Needit — Yeni Yorum';
+        case 'reply':
+            return 'Needit — Yorumuna Yanıt';
+        case 'mention':
+            return 'Needit — Senden Bahsedildi';
+        case 'award':
+            return 'Needit — Yeni Ödül';
+        case 'follow':
+            return 'Needit — Yeni Takipçi';
+        case 'upvote':
+            return 'Needit — Yeni Beğeni';
+        default:
+            return 'Needit Bildirimi';
+    }
+}
+
+function buildNotificationUrl({ postId, commentId, url }) {
+    if (url) return url;
+    if (postId && commentId) return `/comments/${postId}#comment-${commentId}`;
+    if (postId) return `/comments/${postId}`;
+    return '/';
+}
+
+async function createNotification(dbClient, io, { userId, actorId, type, postId = null, commentId = null, message, url = null }) {
     if (!userId || userId === actorId) return null;
 
     try {
@@ -27,6 +54,22 @@ async function createNotification(dbClient, io, { userId, actorId, type, postId 
     if (notification && io) {
         emitToUser(io, userId, 'notification', notification);
     }
+
+    if (notification) {
+        await sendPushToUser(dbClient, userId, {
+            title: getPushTitleForType(type),
+            body: message,
+            url: buildNotificationUrl({ postId, commentId, url }),
+            tag: `notif-${type}-${postId || notification.id}`,
+            type,
+            data: {
+                notificationId: notification.id,
+                postId,
+                commentId
+            }
+        });
+    }
+
     return notification;
 }
 

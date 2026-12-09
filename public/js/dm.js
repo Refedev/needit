@@ -12,6 +12,8 @@ let lastRenderedDateKey = null;
 let lastTypingSentAt = 0;
 let typingStopTimer = null;
 let remoteTypingHideTimer = null;
+let hasSocketConnectedOnce = false;
+let disconnectBannerTimer = null;
 const notificationListeners = new Set();
 const unreadListeners = new Set();
 const customSocketListeners = new Map();
@@ -349,10 +351,58 @@ export function initRealtime() {
 
     bindDmModalEvents();
     refreshDmUnreadCount();
+
+    // If opened via a DM push notification (?dm=<userId>&dmUser=<username>), open that chat immediately
+    if (!window.__needitDmQueryHandled) {
+        window.__needitDmQueryHandled = true;
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const dmUserId = Number(params.get('dm'));
+            const dmUsername = params.get('dmUser') || '';
+            if (Number.isInteger(dmUserId) && dmUserId > 0) {
+                params.delete('dm');
+                params.delete('dmUser');
+                const nextSearch = params.toString();
+                const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+                window.history.replaceState({}, '', cleanUrl);
+                setTimeout(() => openDmModal(dmUserId, dmUsername || `Kullanıcı #${dmUserId}`), 150);
+            }
+        } catch {
+            // ignore URL parsing errors
+        }
+    }
+
     if (socket) return;
 
     socket = window.io({
         auth: { token }
+    });
+
+    if (!window.__needitUnloadBound) {
+        window.__needitUnloadBound = true;
+        window.addEventListener('beforeunload', () => {
+            window.__needitUnloading = true;
+        });
+    }
+
+    socket.on('connect', () => {
+        clearTimeout(disconnectBannerTimer);
+        window.dispatchEvent(new CustomEvent('needit:connection', {
+            detail: { status: 'online', recovered: hasSocketConnectedOnce }
+        }));
+        hasSocketConnectedOnce = true;
+    });
+
+    socket.on('disconnect', () => {
+        if (window.__needitUnloading) return;
+        clearTimeout(disconnectBannerTimer);
+        disconnectBannerTimer = setTimeout(() => {
+            if (socket && !socket.connected && !window.__needitUnloading) {
+                window.dispatchEvent(new CustomEvent('needit:connection', {
+                    detail: { status: 'reconnecting' }
+                }));
+            }
+        }, 1800);
     });
 
     customSocketListeners.forEach((set, evt) => {

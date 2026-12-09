@@ -85,7 +85,7 @@ function buildEmailLayout({ title, greeting, bodyParagraph, ctaLabel, ctaUrl, ex
 <body style="margin:0;padding:24px;background-color:#f1f4f9;font-family:Arial,Helvetica,sans-serif;color:#0b1220;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;margin:0 auto;background-color:#ffffff;border-radius:16px;border:1px solid #e2e8f0;overflow:hidden;">
     <tr>
-      <td style="padding:24px 28px;background:linear-gradient(135deg,#3b76f6,#2563eb);color:#ffffff;">
+      <td style="padding:24px 28px;background:linear-gradient(135deg,#ff4500,#ea4c14);color:#ffffff;">
         <div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;">Needit.</div>
         <div style="font-size:14px;opacity:0.92;margin-top:4px;">${safeTitle}</div>
       </td>
@@ -95,10 +95,10 @@ function buildEmailLayout({ title, greeting, bodyParagraph, ctaLabel, ctaUrl, ex
         <p style="margin:0 0 12px;font-size:15px;font-weight:700;">${safeGreeting}</p>
         <p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#475569;">${safeBody}</p>
         <div style="text-align:center;margin:24px 0;">
-          <a href="${safeUrl}" style="display:inline-block;padding:12px 26px;background-color:#3b76f6;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;border-radius:999px;">${safeCta}</a>
+          <a href="${safeUrl}" style="display:inline-block;padding:12px 26px;background-color:#ea4c14;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;border-radius:999px;">${safeCta}</a>
         </div>
         <p style="margin:0 0 12px;font-size:12px;color:#64748b;">${safeExpiry}</p>
-        <p style="margin:0;font-size:12px;color:#64748b;word-break:break-all;">Buton çalışmazsa bağlantıyı tarayıcınıza kopyalayın:<br><a href="${safeUrl}" style="color:#3b76f6;">${safeUrl}</a></p>
+        <p style="margin:0;font-size:12px;color:#64748b;word-break:break-all;">Buton çalışmazsa bağlantıyı tarayıcınıza kopyalayın:<br><a href="${safeUrl}" style="color:#ea4c14;">${safeUrl}</a></p>
       </td>
     </tr>
     <tr>

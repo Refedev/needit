@@ -233,15 +233,26 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
                 message: `${req.user.username} yorumuna yanıt verdi.`
             });
         }
-        if (post.user_id !== userId && (!parentComment || parentComment.user_id !== post.user_id)) {
-            notifiedIds.push(post.user_id);
+
+        // Notify all users following this post (post author follows their own post by default)
+        const followersRes = await pool.query(
+            'SELECT user_id FROM post_follows WHERE post_id = $1',
+            [postId]
+        );
+        for (const row of followersRes.rows) {
+            const followerId = row.user_id;
+            if (followerId === userId || notifiedIds.includes(followerId)) continue;
+            notifiedIds.push(followerId);
+            const isPostOwner = followerId === post.user_id;
             await createNotification(pool, io, {
-                userId: post.user_id,
+                userId: followerId,
                 actorId: userId,
                 type: 'comment',
                 postId,
                 commentId: created.id,
-                message: `${req.user.username} gönderine yorum yaptı.`
+                message: isPostOwner
+                    ? `${req.user.username} gönderine yorum yaptı.`
+                    : `${req.user.username} takip ettiğin gönderiye yorum yaptı.`
             });
         }
 

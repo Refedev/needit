@@ -172,12 +172,14 @@ async function loadProfile() {
 
         const isMe = me && me.username === user.username;
         const editBtn = document.getElementById('editProfileBtn');
+        const settingsLink = document.getElementById('profileSettingsLink');
         const dmUserBtn = document.getElementById('dmProfileUserBtn');
         const followBtn = document.getElementById('followUserBtn');
         const blockBtn = document.getElementById('blockUserBtn');
 
         if (isMe) {
             editBtn?.classList.remove('d-none');
+            settingsLink?.classList.remove('d-none');
             document.querySelectorAll('.owner-only-tab').forEach((el) => el.classList.remove('d-none'));
             const coinBadge = document.getElementById('profileCoinBadge');
             if (coinBadge) {

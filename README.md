@@ -34,6 +34,12 @@ DEV_IN_MEMORY_DB=true npm run seed
    npm run seed
    npm start
    ```
+   Veritabanını tamamen sıfırlayıp (`public` şemasını yeniden kurup) tüm migrasyonları baştan uygulamak için:
+   ```bash
+   npm run db:reset
+   # Demo verilerle birlikte sıfırlamak için:
+   npm run db:reset -- --seed
+   ```
 3. Alternatif olarak tek komutla Docker Compose:
    ```bash
    docker compose up --build

@@ -4,6 +4,7 @@ const { pool } = require('../db/database');
 const { authenticateToken } = require('../middleware/auth');
 const { validate } = require('../middleware/validate');
 const { emitToUser, isUserOnline } = require('../socket');
+const { sendPushToUser } = require('../utils/webPush');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -195,6 +196,37 @@ router.post('/send', authenticateToken, validate({ body: sendMessageSchema }), a
             ...saved,
             sender_username: req.user.username
         });
+
+        // Respect receiver's DM notification preference before sending Web Push
+        let allowDmPush = true;
+        try {
+            const prefRes = await pool.query('SELECT notif_prefs FROM users WHERE id = $1', [receiverId]);
+            const rawPrefs = prefRes.rows[0]?.notif_prefs;
+            if (rawPrefs) {
+                const parsed = JSON.parse(rawPrefs);
+                if (parsed && typeof parsed === 'object' && parsed.dm === false) {
+                    allowDmPush = false;
+                }
+            }
+        } catch {
+            // ignore invalid notif_prefs JSON and deliver push normally
+        }
+
+        if (allowDmPush) {
+            const preview = content.length > 140 ? `${content.slice(0, 137)}...` : content;
+            await sendPushToUser(pool, receiverId, {
+                title: `u/${req.user.username} sana mesaj gönderdi`,
+                body: preview,
+                url: `/?dm=${senderId}&dmUser=${encodeURIComponent(req.user.username)}`,
+                tag: `dm-${senderId}`,
+                type: 'dm',
+                data: {
+                    senderId,
+                    senderUsername: req.user.username,
+                    messageId: saved.id
+                }
+            });
+        }
 
         res.status(201).json(saved);
     } catch (err) {

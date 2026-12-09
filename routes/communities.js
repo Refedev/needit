@@ -214,6 +214,38 @@ router.get('/my/list', authenticateToken, async (req, res, next) => {
     }
 });
 
+const RESERVED_COMMUNITY_SLUGS = new Set([
+    'all', 'popular', 'subscribed', 'available', 'my', 'create', 'new', 'admin'
+]);
+
+router.get('/available', async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const raw = typeof req.query.name === 'string' ? req.query.name.trim().toLowerCase() : '';
+
+    if (raw.length < 3) {
+        return res.json({ available: false, reason: 'Kısa ad en az 3 karakter olmalıdır.' });
+    }
+    if (raw.length > 24) {
+        return res.json({ available: false, reason: 'Kısa ad en fazla 24 karakter olabilir.' });
+    }
+    if (!/^[a-z0-9_]+$/.test(raw)) {
+        return res.json({ available: false, reason: 'Yalnızca küçük harf, rakam ve alt çizgi (_) kullanılabilir.' });
+    }
+    if (RESERVED_COMMUNITY_SLUGS.has(raw)) {
+        return res.json({ available: false, reason: 'Bu topluluk adı sistem tarafından ayrılmış.' });
+    }
+
+    try {
+        const exists = await pool.query('SELECT 1 FROM communities WHERE name = $1 LIMIT 1', [raw]);
+        if (exists.rows.length > 0) {
+            return res.json({ available: false, reason: 'Bu topluluk adı zaten kullanılıyor.' });
+        }
+        return res.json({ available: true });
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.get('/:name', optionalAuth, validate({ params: communityNameParamSchema }), async (req, res, next) => {
     const { name } = req.validated.params;
     const userId = req.user ? req.user.id : null;

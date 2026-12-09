@@ -191,6 +191,7 @@ describe('Needit Google OAuth 2.0 (PKCE) Tests', () => {
         assert.equal(createdUser.email_verified, true);
         assert.equal(createdUser.has_password, false);
         assert.equal(createdUser.google_linked, true);
+        assert.equal(createdUser.onboarding_completed, false);
         assert.equal(createdUser.avatar_url, 'https://lh3.googleusercontent.com/a/photo123=s96-c');
 
         const exportRes = await request(app)
@@ -199,6 +200,7 @@ describe('Needit Google OAuth 2.0 (PKCE) Tests', () => {
         assert.equal(exportRes.status, 200);
         assert.equal(exportRes.body.profile.google_linked, true);
         assert.equal(exportRes.body.profile.has_password, false);
+        assert.equal(exportRes.body.profile.onboarding_completed, false);
         assert.equal(exportRes.body.profile.google_id, undefined);
 
         const pubRes = await request(app).get(`/api/users/profile/${encodeURIComponent(createdUser.username)}`);
@@ -321,5 +323,126 @@ describe('Needit Google OAuth 2.0 (PKCE) Tests', () => {
         assert.equal(linkedRefresh.body.user.username, 'local_link_user');
         assert.equal(linkedRefresh.body.user.has_password, true);
         assert.equal(linkedRefresh.body.user.google_linked, true);
+        assert.equal(linkedRefresh.body.user.onboarding_completed, true);
+    });
+
+    it('supports username availability check and onboarding completion with starter community membership', async () => {
+        // Seed a community using an existing verified user token
+        const ownerLogin = await request(app)
+            .post('/api/auth/login')
+            .send({ username: 'local_link_user', password: 'LocalPassword123' });
+        assert.equal(ownerLogin.status, 200);
+
+        const commRes = await request(app)
+            .post('/api/communities')
+            .set('Authorization', `Bearer ${ownerLogin.body.token}`)
+            .send({
+                name: 'yazilim_tr',
+                display_name: 'Yazılım Türkiye',
+                description: 'Kodlama ve teknoloji topluluğu'
+            });
+        assert.equal(commRes.status, 201);
+
+        // New Google user lands with onboarding_completed=false
+        const startRes = await request(app).get('/api/auth/google');
+        const state = new URL(startRes.headers.location).searchParams.get('state');
+        setGoogleExchangeMock(async () => ({
+            sub: 'google-sub-onboard-1',
+            email: 'onboard.user@example.com',
+            email_verified: true,
+            given_name: 'Deniz',
+            name: 'Deniz Kaya',
+            picture: null
+        }));
+
+        const cbRes = await request(app)
+            .get('/api/auth/google/callback')
+            .query({ code: 'oauth-code-onboard', state })
+            .set('Cookie', toCookieHeader(startRes.headers['set-cookie']));
+        assert.equal(cbRes.status, 302);
+
+        const refreshRes = await request(app)
+            .post('/api/auth/refresh')
+            .set('Cookie', toCookieHeader(cbRes.headers['set-cookie']));
+        assert.equal(refreshRes.status, 200);
+        assert.equal(refreshRes.body.user.onboarding_completed, false);
+        const token = refreshRes.body.token;
+        const initialUsername = refreshRes.body.user.username;
+
+        // Availability checks
+        const ownAvail = await request(app)
+            .get(`/api/auth/username-available?username=${encodeURIComponent(initialUsername)}`)
+            .set('Authorization', `Bearer ${token}`);
+        assert.equal(ownAvail.status, 200);
+        assert.equal(ownAvail.body.available, true);
+        assert.equal(ownAvail.body.isCurrent, true);
+
+        const freshAvail = await request(app)
+            .get('/api/auth/username-available?username=deniz_custom')
+            .set('Authorization', `Bearer ${token}`);
+        assert.equal(freshAvail.status, 200);
+        assert.equal(freshAvail.body.available, true);
+        assert.equal(freshAvail.body.isCurrent, false);
+
+        const reservedAvail = await request(app)
+            .get('/api/auth/username-available?username=admin')
+            .set('Authorization', `Bearer ${token}`);
+        assert.equal(reservedAvail.status, 200);
+        assert.equal(reservedAvail.body.available, false);
+
+        const takenAvail = await request(app)
+            .get('/api/auth/username-available?username=LOCAL_LINK_USER')
+            .set('Authorization', `Bearer ${token}`);
+        assert.equal(takenAvail.status, 200);
+        assert.equal(takenAvail.body.available, false);
+
+        // Reject reserved and duplicate in POST /onboarding
+        const badReserved = await request(app)
+            .post('/api/auth/onboarding')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ username: 'admin', bio: 'test', communities: [] });
+        assert.equal(badReserved.status, 400);
+
+        const badTaken = await request(app)
+            .post('/api/auth/onboarding')
+            .set('Authorization', `Bearer ${token}`)
+            .send({ username: 'LOCAL_LINK_USER', bio: 'test', communities: [] });
+        assert.equal(badTaken.status, 409);
+
+        // Complete onboarding cleanly
+        const okOnboard = await request(app)
+            .post('/api/auth/onboarding')
+            .set('Authorization', `Bearer ${token}`)
+            .send({
+                username: 'deniz_custom',
+                bio: 'Merhaba Needit!',
+                communities: ['yazilim_tr']
+            });
+        assert.equal(okOnboard.status, 200);
+        assert.equal(okOnboard.body.user.username, 'deniz_custom');
+        assert.equal(okOnboard.body.user.bio, 'Merhaba Needit!');
+        assert.equal(okOnboard.body.user.onboarding_completed, true);
+        assert.equal(okOnboard.body.joinedCount, 1);
+        assert.ok(okOnboard.body.token);
+
+        const newMe = await request(app)
+            .get('/api/auth/me')
+            .set('Authorization', `Bearer ${okOnboard.body.token}`);
+        assert.equal(newMe.status, 200);
+        assert.equal(newMe.body.username, 'deniz_custom');
+        assert.equal(newMe.body.onboarding_completed, true);
+
+        const commDetail = await request(app)
+            .get('/api/communities/yazilim_tr')
+            .set('Authorization', `Bearer ${okOnboard.body.token}`);
+        assert.equal(commDetail.status, 200);
+        assert.equal(commDetail.body.user_role, 'member');
+
+        // Re-running onboarding must fail
+        const secondTry = await request(app)
+            .post('/api/auth/onboarding')
+            .set('Authorization', `Bearer ${okOnboard.body.token}`)
+            .send({ username: 'deniz_again', bio: '', communities: [] });
+        assert.equal(secondTry.status, 400);
     });
 });

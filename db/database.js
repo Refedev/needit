@@ -112,6 +112,12 @@ async function runMigrations(backend) {
 
     const client = await backend.connect();
     try {
+        try {
+            await client.query('CREATE SCHEMA IF NOT EXISTS public');
+        } catch (err) {
+            if (err?.code !== '42501') throw err;
+        }
+
         await client.query(`
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 filename VARCHAR(255) PRIMARY KEY,

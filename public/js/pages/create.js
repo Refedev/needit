@@ -6,6 +6,7 @@ import { sanitizeRichHtml, stripHtml, escapeHtml } from '../sanitize.js';
 import { showToast } from '../toast.js';
 import { postUrl } from '../routes.js';
 import { renderLinkPreviewHtml } from '../postCard.js';
+import { openCreateCommunityModal } from '../createCommunityModal.js';
 
 const DRAFT_KEY = 'needit_post_draft_v1';
 const MAX_MEDIA_FILES = 10;
@@ -282,6 +283,13 @@ function switchCreateMode(mode) {
     titleEl?.addEventListener('input', updateTitleCounter);
 
     document.getElementById('postCommunity')?.addEventListener('change', loadCommunityFlairSuggestions);
+    document.getElementById('createCommunityInlineBtn')?.addEventListener('click', () => {
+        openCreateCommunityModal({
+            onCreated: async (created) => {
+                await loadCommunitiesDropdown(created.id);
+            }
+        });
+    });
     document.getElementById('flairSuggestions')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-pick-post-flair]');
         if (!btn) return;
