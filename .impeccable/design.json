@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T11:02:00+03:00",
+  "title": "Design System: Needit",
+  "extensions": {
+    "colorMeta": {
+      "kivilcim-light": {
+        "role": "primary",
+        "displayName": "Kivilcim (Acik Tema)",
+        "canonical": "#b83206",
+        "tonalRamp": ["#2d0c02", "#521805", "#7a2508", "#992905", "#b83206", "#d13e0b", "#f2784b", "#f8ebe6"]
+      },
+      "kivilcim-hover-light": {
+        "role": "primary",
+        "displayName": "Kivilcim Hover (Acik Tema)",
+        "canonical": "#992905",
+        "tonalRamp": ["#240801", "#431103", "#641a05", "#7e2105", "#992905", "#b83206", "#e46a3e", "#f7e3dc"]
+      },
+      "kivilcim-dark": {
+        "role": "primary",
+        "displayName": "Kivilcim (Koyu Tema)",
+        "canonical": "#ff642e",
+        "tonalRamp": ["#331004", "#5c1d08", "#882c0c", "#b83c10", "#e64e19", "#ff642e", "#ff956f", "#ffe7de"]
+      },
+      "kivilcim-hover-dark": {
+        "role": "primary",
+        "displayName": "Kivilcim Hover (Koyu Tema)",
+        "canonical": "#ff7e4d",
+        "tonalRamp": ["#361408", "#612510", "#8e3819", "#bf4d23", "#eb622f", "#ff7e4d", "#ffa887", "#ffece4"]
+      },
+      "alev-oyu": {
+        "role": "secondary",
+        "displayName": "Alev Oyu",
+        "canonical": "#ff4500",
+        "tonalRamp": ["#2f0a00", "#591500", "#842100", "#b22d00", "#de3a00", "#ff4500", "#ff8555", "#ffe2d6"]
+      },
+      "indigo-inis": {
+        "role": "secondary",
+        "displayName": "Indigo Inis",
+        "canonical": "#6366f1",
+        "tonalRamp": ["#151538", "#252661", "#37398d", "#494cb9", "#585be0", "#6366f1", "#989bf7", "#e6e7fd"]
+      },
+      "kehribar-karma": {
+        "role": "secondary",
+        "displayName": "Kehribar Karma",
+        "canonical": "#92400e",
+        "tonalRamp": ["#261001", "#472003", "#6a3005", "#7c360b", "#92400e", "#b45309", "#f5a53c", "#fef0d8"]
+      },
+      "altin-sikke": {
+        "role": "secondary",
+        "displayName": "Altin Sikke",
+        "canonical": "#854d0e",
+        "tonalRamp": ["#221401", "#402602", "#5f3904", "#704109", "#854d0e", "#a16207", "#eab308", "#fef6d5"]
+      },
+      "moderator-zumrudu": {
+        "role": "secondary",
+        "displayName": "Moderator Zumrudu",
+        "canonical": "#059669",
+        "tonalRamp": ["#012217", "#023d2a", "#035a3e", "#047852", "#059669", "#10b981", "#4dd4a4", "#dcf9ee"]
+      },
+      "onay-yesili": {
+        "role": "secondary",
+        "displayName": "Onay Yesili",
+        "canonical": "#166534",
+        "tonalRamp": ["#052310", "#093f1c", "#0e5e2a", "#166534", "#15803d", "#22c55e", "#60dc8e", "#dffae8"]
+      },
+      "uyari-kirmizisi": {
+        "role": "secondary",
+        "displayName": "Uyari Kirmizisi",
+        "canonical": "#b91c1c",
+        "tonalRamp": ["#320909", "#5c1212", "#881d1d", "#b91c1c", "#dc2626", "#ef4444", "#f57c7c", "#fde2e2"]
+      },
+      "fildisi-zemin": {
+        "role": "neutral",
+        "displayName": "Fildisi Zemin",
+        "canonical": "#f5f3ef",
+        "tonalRamp": ["#262421", "#46433e", "#68645d", "#8c877f", "#b2ada4", "#d6d2cb", "#ebe8e2", "#f5f3ef"]
+      },
+      "fildisi-kart": {
+        "role": "neutral",
+        "displayName": "Fildisi Kart",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#242424", "#454545", "#686868", "#8d8d8d", "#b3b3b3", "#d6d6d6", "#efefef", "#ffffff"]
+      },
+      "fildisi-ray": {
+        "role": "neutral",
+        "displayName": "Fildisi Ray",
+        "canonical": "#faf8f5",
+        "tonalRamp": ["#262522", "#474540", "#6a6760", "#8e8a82", "#b5b0a8", "#dad6cf", "#f0ede8", "#faf8f5"]
+      },
+      "fildisi-ince": {
+        "role": "neutral",
+        "displayName": "Fildisi Ince",
+        "canonical": "#edeae4",
+        "tonalRamp": ["#262420", "#45423c", "#666159", "#898379", "#aea89d", "#d0cbc0", "#e4e0d8", "#edeae4"]
+      },
+      "fildisi-hover": {
+        "role": "neutral",
+        "displayName": "Fildisi Hover",
+        "canonical": "#e3dfd7",
+        "tonalRamp": ["#25231f", "#434039", "#635e55", "#857e73", "#a9a295", "#cbc5b9", "#ddd8cf", "#e3dfd7"]
+      },
+      "arduvaz-zemin": {
+        "role": "neutral",
+        "displayName": "Arduvaz Zemin",
+        "canonical": "#08090f",
+        "tonalRamp": ["#08090f", "#141725", "#24293d", "#3a415c", "#58607e", "#7d85a3", "#b2b8cc", "#eaecf4"]
+      },
+      "arduvaz-kart": {
+        "role": "neutral",
+        "displayName": "Arduvaz Kart",
+        "canonical": "#11131c",
+        "tonalRamp": ["#11131c", "#1d2130", "#2d3247", "#434a66", "#606888", "#848cab", "#b7bdd2", "#eceef5"]
+      },
+      "arduvaz-ray": {
+        "role": "neutral",
+        "displayName": "Arduvaz Ray",
+        "canonical": "#0d0f17",
+        "tonalRamp": ["#0d0f17", "#191c2b", "#282e44", "#3e4562", "#5c6484", "#8189a8", "#b5bbd0", "#ebedf4"]
+      },
+      "arduvaz-ince": {
+        "role": "neutral",
+        "displayName": "Arduvaz Ince",
+        "canonical": "#191c28",
+        "tonalRamp": ["#191c28", "#25293a", "#343a51", "#4b5370", "#687190", "#8b93b0", "#bcc1d5", "#edeff6"]
+      },
+      "arduvaz-hover": {
+        "role": "neutral",
+        "displayName": "Arduvaz Hover",
+        "canonical": "#222737",
+        "tonalRamp": ["#222737", "#2e3449", "#3e4661", "#545e7e", "#717b9c", "#949cb9", "#c2c7d9", "#eff1f7"]
+      },
+      "komur-murekkep": {
+        "role": "neutral",
+        "displayName": "Komur Murekkebi",
+        "canonical": "#141210",
+        "tonalRamp": ["#141210", "#2d2925", "#4a443e", "#6b635b", "#8f867c", "#b5ada4", "#d9d4cd", "#f2efec"]
+      },
+      "sicak-tas-gri": {
+        "role": "neutral",
+        "displayName": "Sicak Tas Gri",
+        "canonical": "#645e56",
+        "tonalRamp": ["#1f1d1a", "#3a3631", "#57524b", "#645e56", "#867f75", "#aba49a", "#d2cdc6", "#f0eeeb"]
+      },
+      "fildisi-murekkep": {
+        "role": "neutral",
+        "displayName": "Fildisi Murekkep",
+        "canonical": "#f3f1ed",
+        "tonalRamp": ["#262421", "#45423d", "#66625b", "#8a857d", "#b0aba2", "#d4d0c7", "#eae7e1", "#f3f1ed"]
+      },
+      "arduvaz-gri": {
+        "role": "neutral",
+        "displayName": "Arduvaz Gri",
+        "canonical": "#9398a8",
+        "tonalRamp": ["#1e2028", "#363a48", "#505568", "#6d7388", "#9398a8", "#b2b6c2", "#d5d8df", "#f0f1f4"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Marka logosu, karsilama basliklari ve profil sayisal vurgusu." },
+      "headline": { "displayName": "Headline", "purpose": "Sayfa basliklari, gonderi detay basligi ve modal basliklari." },
+      "title": { "displayName": "Title", "purpose": "Akis kartlarindaki gonderi ve topluluk basliklari." },
+      "body": { "displayName": "Body", "purpose": "Gonderi metni, yorum agaclari ve form alanlari." },
+      "label": { "displayName": "Label", "purpose": "Hap dugmeler, siralama cipleri, rozetler ve meta etiketleri." }
+    },
+    "shadows": [
+      { "name": "card-ambient-light", "value": "0 1px 2px rgba(24, 20, 16, 0.04), 0 4px 14px rgba(24, 20, 16, 0.035)", "purpose": "Standart yukselmis acik tema gonderi karti." },
+      { "name": "card-hover-light", "value": "0 8px 24px rgba(24, 20, 16, 0.09)", "purpose": "Uzerine gelinen acik kartlar, auth ve komut paleti." },
+      { "name": "card-ambient-dark", "value": "0 2px 10px rgba(0, 0, 0, 0.30)", "purpose": "Standart koyu tema karti." },
+      { "name": "card-hover-dark", "value": "0 12px 28px rgba(0, 0, 0, 0.48)", "purpose": "Koyu tema hover yukseltmesi ve diyaloglar." },
+      { "name": "floating-dock", "value": "0 10px 32px rgba(0, 0, 0, 0.22), 0 1px 0 rgba(255, 255, 255, 0.06) inset", "purpose": "Mobil buzlu cam alt gezinti docku." },
+      { "name": "brand-ember", "value": "0 3px 10px rgba(255, 69, 0, 0.28)", "purpose": "Marka isareti turuncu yansimasi." }
+    ],
+    "motion": [
+      { "name": "ease-control", "value": "0.15s ease", "purpose": "Dugmeler, haplar ve gezinme baglantilari." },
+      { "name": "ease-card", "value": "0.18s ease", "purpose": "Kart sinir, golge ve yukselti gecisi." },
+      { "name": "ease-press", "value": "0.12s ease", "purpose": "Oy, rozet ve dokunma basma tepkisi." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "767.98px" },
+      { "name": "tablet", "value": "768px" },
+      { "name": "desktop-shell", "value": "992px" },
+      { "name": "wide-shell", "value": "1200px" },
+      { "name": "max-shell", "value": "1360px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Birincil paylasim, gonderim ve onay aksiyonu.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 16 16\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2Z\"/></svg><span>Paylas</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 6px; background: var(--primary-color, #b83206); color: var(--primary-ink, #ffffff); border: 1px solid var(--primary-color, #b83206); border-radius: 999px; padding: 8px 18px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, transform 0.12s ease; } .ds-btn-primary:hover { background: var(--primary-hover, #992905); border-color: var(--primary-hover, #992905); } .ds-btn-primary:focus-visible { outline: 2px solid var(--primary-color, #b83206); outline-offset: 2px; } .ds-btn-primary:active { transform: scale(0.97); }"
+    },
+    {
+      "name": "Soft Secondary Button",
+      "kind": "button",
+      "refersTo": "button-soft",
+      "description": "Ikincil filtre, iptal ve ayar eylemleri.",
+      "html": "<button type=\"button\" class=\"ds-btn-soft\">Ayarlar</button>",
+      "css": ".ds-btn-soft { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-subtle, #edeae4); color: var(--text-main, #141210); border: 1px solid var(--border-color, rgba(24,20,16,0.085)); border-radius: 999px; padding: 6px 14px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 500; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; } .ds-btn-soft:hover { background: var(--surface-hover, #e3dfd7); border-color: var(--border-strong, rgba(24,20,16,0.16)); } .ds-btn-soft:focus-visible { outline: 2px solid var(--primary-color, #ea4c14); outline-offset: 2px; } .ds-btn-soft:active { transform: scale(0.97); }"
+    },
+    {
+      "name": "Vote Control Pill",
+      "kind": "chip",
+      "refersTo": "vote-pill",
+      "description": "Gonderi ve yorumlar icin yukari/asagi oy rayi.",
+      "html": "<div class=\"ds-vote-pill\"><button type=\"button\" class=\"ds-vote-btn ds-is-up\" aria-label=\"Yukari Oy\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"currentColor\"><path d=\"M7.27 2.047a1 1 0 0 1 1.46 0l6.345 6.77c.6.638.146 1.683-.73 1.683H11.5v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-3H1.654C.78 10.5.326 9.455.924 8.816L7.27 2.047z\"/></svg></button><span class=\"ds-vote-score\">42</span><button type=\"button\" class=\"ds-vote-btn\" aria-label=\"Asagi Oy\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"currentColor\" style=\"transform:rotate(180deg)\"><path d=\"M7.27 2.047a1 1 0 0 1 1.46 0l6.345 6.77c.6.638.146 1.683-.73 1.683H11.5v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-3H1.654C.78 10.5.326 9.455.924 8.816L7.27 2.047z\"/></svg></button></div>",
+      "css": ".ds-vote-pill { display: inline-flex; align-items: center; height: 34px; padding: 0 4px; border-radius: 999px; background: var(--upvote-soft, rgba(255,69,0,0.12)); border: 1px solid rgba(255,69,0,0.28); gap: 4px; } .ds-vote-btn { width: 28px; height: 28px; border-radius: 50%; border: 0; background: transparent; color: var(--text-muted, #645e56); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: color 0.15s ease, background-color 0.15s ease; } .ds-vote-btn:hover { background: var(--surface-hover, #e3dfd7); color: var(--text-main, #141210); } .ds-vote-btn.ds-is-up { color: var(--upvote-color, #ff4500); } .ds-vote-btn:focus-visible { outline: 2px solid var(--primary-color, #ea4c14); outline-offset: 2px; } .ds-vote-btn:active { transform: scale(0.92); } .ds-vote-score { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 700; color: var(--upvote-color, #ff4500); padding: 0 4px; }"
+    },
+    {
+      "name": "Action Pill",
+      "kind": "chip",
+      "refersTo": "action-pill",
+      "description": "Yorum sayisi, odul veya yanitlama kapsulu.",
+      "html": "<button type=\"button\" class=\"ds-action-pill\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"currentColor\"><path d=\"M2.678 11.894a1 1 0 0 1 .287.801 11 11 0 0 1-.398 2c1.395-.323 2.247-.697 2.634-.893a1 1 0 0 1 .71-.074A8 8 0 0 0 8 14c3.996 0 7-2.807 7-6s-3.004-6-7-6-7 2.808-7 6c0 1.468.617 2.83 1.678 3.894Z\"/></svg><span>18 Yorum</span></button>",
+      "css": ".ds-action-pill { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 999px; background: var(--surface-subtle, #edeae4); border: 1px solid var(--border-color, rgba(24,20,16,0.085)); color: var(--text-muted, #645e56); font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; } .ds-action-pill:hover { background: var(--surface-hover, #e3dfd7); border-color: var(--border-strong, rgba(24,20,16,0.16)); color: var(--text-main, #141210); } .ds-action-pill:focus-visible { outline: 2px solid var(--primary-color, #ea4c14); outline-offset: 2px; } .ds-action-pill:active { transform: scale(0.97); }"
+    },
+    {
+      "name": "Post Card",
+      "kind": "card",
+      "refersTo": "post-card",
+      "description": "Standart yukselmis topluluk gonderi karti.",
+      "html": "<article class=\"ds-post-card\" tabindex=\"0\"><div class=\"ds-post-meta\"><span>n/teknoloji</span><span>&middot; u/elif</span></div><h3 class=\"ds-post-title\">Sicak Kagit &amp; Koz Tasarim Sistemi</h3><p class=\"ds-post-excerpt\">Iki temada da dengeli kontrast ve dokunsal kontroller.</p></article>",
+      "css": ".ds-post-card { background: var(--card-bg, #ffffff); color: var(--text-main, #141210); border: 1px solid var(--border-color, rgba(24,20,16,0.085)); border-radius: 16px; padding: 16px; box-shadow: var(--card-shadow, 0 1px 2px rgba(24,20,16,0.04), 0 4px 14px rgba(24,20,16,0.035)); transition: border-color 0.18s ease, box-shadow 0.18s ease; } .ds-post-card:hover { border-color: var(--border-strong, rgba(24,20,16,0.16)); box-shadow: var(--card-shadow-hover, 0 8px 24px rgba(24,20,16,0.09)); } .ds-post-card:focus-visible { outline: 2px solid var(--primary-color, #ea4c14); outline-offset: 2px; } .ds-post-card:active { opacity: 0.96; } .ds-post-meta { display: flex; gap: 6px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.8rem; font-weight: 600; color: var(--text-muted, #645e56); margin-bottom: 6px; } .ds-post-title { margin: 0 0 6px; font-family: 'Bricolage Grotesque', sans-serif; font-size: 1.125rem; font-weight: 700; letter-spacing: -0.02em; } .ds-post-excerpt { margin: 0; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.94rem; color: var(--text-muted, #645e56); }"
+    },
+    {
+      "name": "Soft Input",
+      "kind": "input",
+      "refersTo": "input-soft",
+      "description": "Yumusak dolgulu arama ve form giris alani.",
+      "html": "<input type=\"text\" class=\"ds-input-soft\" placeholder=\"Topluluk veya gonderi ara...\" aria-label=\"Ara\">",
+      "css": ".ds-input-soft { width: 100%; box-sizing: border-box; background: var(--surface-subtle, #edeae4); color: var(--text-main, #141210); border: 1px solid var(--border-color, rgba(24,20,16,0.085)); border-radius: 12px; padding: 8px 12px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.94rem; transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; } .ds-input-soft:hover { border-color: var(--border-strong, rgba(24,20,16,0.16)); } .ds-input-soft:focus, .ds-input-soft:focus-visible { outline: none; background: var(--card-bg, #ffffff); border-color: var(--primary-color, #ea4c14); box-shadow: 0 0 0 3px var(--primary-soft, rgba(234,76,20,0.11)); } .ds-input-soft:active { border-color: var(--primary-color, #ea4c14); }"
+    },
+    {
+      "name": "Karma & Coin Badges",
+      "kind": "custom",
+      "refersTo": "action-pill",
+      "description": "Kehribar karma ve altin sikke durum rozetleri.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-karma-pill\">140 Karma</span><span class=\"ds-coin-pill\">25 Coin</span></div>",
+      "css": ".ds-badge-row { display: inline-flex; gap: 8px; } .ds-karma-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.78rem; font-weight: 700; background: var(--karma-bg, rgba(245,158,11,0.14)); border: 1px solid var(--karma-border, rgba(245,158,11,0.34)); color: var(--karma-text, #b45309); } .ds-karma-pill:hover { filter: brightness(0.96); } .ds-karma-pill:focus-visible { outline: 2px solid var(--primary-color, #ea4c14); outline-offset: 2px; } .ds-karma-pill:active { transform: scale(0.97); } .ds-coin-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.78rem; font-weight: 700; background: var(--coin-bg, rgba(234,179,8,0.13)); border: 1px solid var(--coin-border, rgba(202,138,4,0.34)); color: var(--coin-text, #a16207); } .ds-coin-pill:hover { filter: brightness(0.96); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Sıcak Kâğıt & Köz",
+    "overview": "Needit, tartışma ve topluluk okuma deneyimini sıcak bir editoryal zemine taşıyarak belirgin yüzen kartlar üzerinde kurgular. Açık temada fildişi kâğıt yüzeyleri uzun okumayı taşırken, koyu temada gece arduvazı katmanları içeriği odakta tutar; tek bir kıvılcım turuncusu vurgu ve buzlu cam üst/alt barlar arayüze derinlik katar.\n\nSistem gürültülü klasik forum kalabalığını, mor/camgöbeği neon parlamalı yapay zeka şablonlarını, ham Unicode emojileri ve koyu modda bozulan sabit beyaz/siyah yüzeyleri reddeder. İnce kenarlıklar ve hover’da güçlenen gölgeler tüm sayfalar arasında tutarlı bir görsel ritim sağlar.",
+    "keyCharacteristics": [
+      "Fildişi açık kağıt ve Gece Arduvazı koyu katmanlar arasında simetrik CSS değişkenleri",
+      "Tek ana vurgu olarak Kıvılcım turuncusu ve oy yönlerine ayrılmış anlamsal renkler",
+      "Başlıklarla gövdeyi ayıran Bricolage Grotesque ve Plus Jakarta Sans yazı çifti",
+      "Belirgin yüzen kartlar, güçlü hover yükselmesi ve buzlu cam üst/alt barlar",
+      "Sıfır Unicode emoji; baştan sona tutarlı Bootstrap Icons (`1.11.3`) vektör simge dili"
+    ],
+    "rules": [
+      {
+        "name": "The Dual Canvas Rule.",
+        "body": "Sabit açık sınıflar (`bg-white`, `bg-light`, `text-dark`, `btn-light`) hiçbir HTML veya JS dosyasında kullanılmaz; her yüzey ve metin tema değişkenlerinden beslenir.",
+        "section": "colors"
+      },
+      {
+        "name": "The Single Ember Rule.",
+        "body": "Kıvılcım turuncusu birincil eylemler için saklanır; yukarı/aşağı oylar ve moderasyon rozetleri kendi anlamsal rollerinin dışına taşınmaz.",
+        "section": "colors"
+      },
+      {
+        "name": "The Editorial Contrast Rule.",
+        "body": "Başlıklar ve sayısal göstergeler her zaman Bricolage Grotesque ile sıkı negatif harf aralığı taşırken, tartışma gövdesi Plus Jakarta Sans ile nötr aralıkta okunur kalır.",
+        "section": "typography"
+      },
+      {
+        "name": "The Frosted Chrome Rule.",
+        "body": "Sabit üst bar (`blur(14px)`) ve mobil yüzen dock (`blur(22px) saturate(165%)`) opak bloklar yerine yarı saydam cam katmanları olarak akış derinliğini korur.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** use CSS theme custom properties (`--card-bg`, `--surface-subtle`, `--text-main`, `--border-color`) across every surface so light and dark stay consistent.",
+      "**Do** use Bootstrap Icons (`1.11.3`) vector icons (`bi-*`) for every control, badge, empty state, and alert.",
+      "**Do** use `#b83206` (`#992905` on hover) with `#ffffff` ink in light theme and `#ff642e` with `#11131c` ink (`--primary-ink`) in dark theme so primary actions consistently exceed `4.5:1` WCAG AA contrast."
+    ],
+    "donts": [
+      "**Don't** add hardcoded light-only classes (`btn-light`, `bg-white`, `bg-light`, `text-dark`) or inline `<script>` / `on*=` attributes.",
+      "**Don't** introduce raw Unicode emojis, neon purple/cyan glows, or drop-in Inter/Roboto font stacks.",
+      "**Don't** strip `:focus-visible` outlines or ship `<img>` tags with empty or unvalidated `src` attributes."
+    ]
+  }
+}

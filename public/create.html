@@ -22,125 +22,185 @@
 
 <header id="appNavbar"></header>
 
-<div class="container mt-4 pb-5">
-    <div class="row justify-content-center">
-        <div class="col-12 col-lg-8">
-            <div class="card rounded-4 mb-4">
-                <div class="card-body p-4">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                        <h4 id="pageTitle" class="mb-0 text-primary fw-bold">Yeni Gönderi Oluştur</h4>
-                        <div id="draftControls" class="d-none d-flex align-items-center gap-2">
-                            <span id="draftStatusBadge" class="badge bg-soft text-muted border rounded-pill"><i class="bi bi-cloud-check me-1" aria-hidden="true"></i>Taslak kaydedildi</span>
-                            <button type="button" id="clearDraftBtn" class="btn btn-link btn-sm text-muted p-0 text-decoration-none small">Temizle</button>
-                        </div>
+<div class="container mt-3 mt-md-4 pb-5" style="max-width: 760px;">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <a href="/" class="create-back-link text-decoration-none small d-inline-flex align-items-center gap-1 mb-1">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>Ana Akışa Dön</span>
+            </a>
+            <h1 id="pageTitle" class="h2 fw-bold mb-0">Yeni Gönderi</h1>
+        </div>
+        <div id="draftControls" class="d-none d-flex align-items-center gap-2">
+            <span id="draftStatusBadge" class="badge bg-soft text-muted border rounded-pill px-3 py-2">
+                <i class="bi bi-cloud-check me-1 text-primary" aria-hidden="true"></i>Taslak kaydedildi
+            </span>
+            <button type="button" id="clearDraftBtn" class="btn btn-sm btn-soft rounded-pill px-3">Temizle</button>
+        </div>
+    </div>
+
+    <div id="crosspostPreviewBox" class="create-inset-panel mb-3 d-none">
+        <div class="small fw-bold mb-1 text-primary"><i class="bi bi-repeat me-1" aria-hidden="true"></i>Crosspost Yapılan Gönderi</div>
+        <div id="crosspostPreviewTitle" class="small fw-medium"></div>
+    </div>
+
+    <!-- Unified Live Post-Card Composer -->
+    <div class="card rounded-4 create-live-card" id="createLiveCard">
+        <form id="createPostFormPage">
+            <!-- Post Header Preview (Author, Community & Flair) -->
+            <div class="create-live-header">
+                <div class="d-flex align-items-center gap-2 flex-wrap w-100">
+                    <img id="composerUserAvatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" class="post-avatar mb-0 object-fit-cover d-none" style="width:36px;height:36px;" alt="">
+                    <div id="composerUserFallback" class="post-avatar mb-0" style="width:36px;height:36px;font-size:0.85rem;">U</div>
+
+                    <div class="create-comm-pill-wrap">
+                        <span id="selectedCommDot" class="create-comm-dot" aria-hidden="true"></span>
+                        <select id="postCommunity" class="form-select form-select-sm bg-soft create-community-select rounded-pill" aria-label="Topluluk Seç">
+                            <option value="">Genel Akış (n/all)</option>
+                        </select>
                     </div>
 
-                    <div id="crosspostPreviewBox" class="alert alert-secondary rounded-3 mb-3 d-none">
-                        <div class="small fw-bold mb-1"><i class="bi bi-repeat me-1"></i>Crosspost Yapılan Gönderi:</div>
-                        <div id="crosspostPreviewTitle" class="small"></div>
+                    <div class="create-flair-pill-wrap">
+                        <input type="text" id="postFlair" class="form-control form-control-sm bg-soft rounded-pill" maxlength="50" placeholder="+ Flair ekle" aria-label="Etiket veya Flair">
                     </div>
 
-                    <!-- Post Kind Tabs -->
-                    <ul class="nav nav-tabs mb-3" id="createTypeTabs" role="tablist">
-                        <li class="nav-item"><button type="button" class="nav-link active" data-create-mode="text"><i class="bi bi-file-text me-1"></i>Metin / Medya</button></li>
-                        <li class="nav-item"><button type="button" class="nav-link" data-create-mode="link"><i class="bi bi-link-45deg me-1"></i>Bağlantı</button></li>
-                        <li class="nav-item"><button type="button" class="nav-link" data-create-mode="poll"><i class="bi bi-bar-chart me-1"></i>Anket</button></li>
-                    </ul>
+                    <span id="composerUserName" class="small text-muted fw-semibold ms-auto d-none d-sm-inline">u/kullanici</span>
 
-                    <form id="createPostFormPage">
-                        <div class="row g-3 mb-3">
-                            <div class="col-md-7">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <label class="form-label text-muted fw-semibold small mb-0" for="postCommunity">Topluluk</label>
-                                    <button type="button" id="createCommunityInlineBtn" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold">+ Yeni Topluluk</button>
-                                </div>
-                                <select id="postCommunity" class="form-select bg-soft">
-                                    <option value="">Topluluk Seçilmedi (Genel Akış)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-5">
-                                <label class="form-label text-muted fw-semibold small" for="postFlair">Etiket / Flair (Opsiyonel)</label>
-                                <input type="text" id="postFlair" class="form-control bg-soft" maxlength="50" placeholder="Örn: Tartışma, Rehber, Haber">
-                                <div id="flairSuggestions" class="d-flex flex-wrap gap-1 mt-1"></div>
-                            </div>
+                    <details id="createRulesDisclosure" class="create-rules-disclosure d-none">
+                        <summary class="create-rules-summary">
+                            <i class="bi bi-shield-check text-primary me-1" aria-hidden="true"></i>
+                            <span id="createRulesCountLabel">Kurallar</span>
+                        </summary>
+                        <div class="create-rules-popover">
+                            <ol id="ctxCommRulesList" class="create-rules-list mb-0"></ol>
                         </div>
+                    </details>
+                </div>
+                <div id="flairSuggestions" class="d-flex flex-wrap gap-1 mt-2 d-none"></div>
+            </div>
 
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <label class="form-label text-muted fw-semibold small mb-1" for="postTitle">Başlık</label>
-                                <span id="titleCharCounter" class="small text-muted">0 / 300</span>
-                            </div>
-                            <input type="text" id="postTitle" class="form-control form-control-lg bg-soft" minlength="3" maxlength="300" required placeholder="Dikkat çekici bir başlık yaz...">
-                        </div>
+            <!-- Post Body Preview (Editable Title, Rich Body & Optional Embedded Attachments) -->
+            <div class="card-body p-3 p-md-4 pt-2">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-end mb-1">
+                        <span id="titleCharCounter" class="create-char-counter">0 / 300</span>
+                    </div>
+                    <input type="text" id="postTitle" class="form-control create-live-title" minlength="3" maxlength="300" required placeholder="Gönderi başlığını yaz...">
+                </div>
 
-                        <!-- Link Panel -->
-                        <div class="mb-3 d-none" id="linkInputGroup">
-                            <label class="form-label text-muted fw-semibold small" for="postLinkUrl">Dış Bağlantı URL</label>
-                            <input type="url" id="postLinkUrl" class="form-control bg-soft" placeholder="https://ornek.com/haber">
-                            <div id="linkLivePreviewBox" class="mt-2 d-none"></div>
-                        </div>
+                <div class="mb-3" id="editorGroup">
+                    <div class="create-editor-shell">
+                        <div id="editor-container"></div>
+                    </div>
+                </div>
 
-                        <!-- Poll Panel -->
-                        <div class="mb-3 d-none" id="pollInputGroup">
-                            <label class="form-label text-muted fw-semibold small">Anket Seçenekleri (2-6 arası)</label>
-                            <div id="pollOptionsContainer" class="d-flex flex-column gap-2 mb-2">
-                                <input type="text" class="form-control bg-soft poll-opt-input" maxlength="120" placeholder="Seçenek 1">
-                                <input type="text" class="form-control bg-soft poll-opt-input" maxlength="120" placeholder="Seçenek 2">
-                            </div>
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                <button type="button" id="addPollOptionBtn" class="btn btn-sm btn-soft rounded-pill px-3">+ Seçenek Ekle</button>
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="small text-muted">Süre:</span>
-                                    <select id="pollDurationSelect" class="form-select form-select-sm w-auto bg-soft">
-                                        <option value="1">1 Gün</option>
-                                        <option value="3" selected>3 Gün</option>
-                                        <option value="5">5 Gün</option>
-                                        <option value="7">7 Gün</option>
-                                    </select>
-                                </div>
-                            </div>
+                <!-- Embedded Media Block (toggled in footer or on drop) -->
+                <div class="create-embed-block mb-3 d-none" id="mediaUploadGroup">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-semibold"><i class="bi bi-images text-primary me-1" aria-hidden="true"></i>Görsel &amp; Video Eki <span id="mediaCountBadge" class="text-muted ms-1">0 / 10</span></span>
+                        <button type="button" id="closeMediaEmbedBtn" class="btn btn-link btn-sm text-muted text-decoration-none p-0" aria-label="Medya ekini kaldır"><i class="bi bi-x-lg" aria-hidden="true"></i> Kaldır</button>
+                    </div>
+                    <input type="file" id="postMediaPage" class="d-none" accept="image/*,video/*" multiple>
+                    <div id="mediaDropzone" class="media-dropzone" role="button" tabindex="0" aria-label="Medya dosyası yükle">
+                        <div class="media-dropzone-icon">
+                            <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
                         </div>
+                        <div class="fw-semibold small mb-1">Fotoğraf veya video sürükleyip bırak ya da seç</div>
+                        <div class="text-muted" style="font-size: 0.76rem;">PNG, JPG, WEBP, GIF, MP4 &middot; Dosya başı maks. 10 MB</div>
+                    </div>
+                    <div id="mediaPreviewList" class="media-preview-grid mt-2"></div>
+                </div>
 
-                        <div class="mb-3" id="editorGroup">
-                            <label class="form-label text-muted fw-semibold small">İçerik</label>
-                            <div id="editor-container" style="height: 210px;"></div>
-                        </div>
+                <!-- Embedded Link Block (toggled inside post) -->
+                <div class="create-embed-block mb-3 d-none" id="linkInputGroup">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="small fw-semibold mb-0" for="postLinkUrl"><i class="bi bi-link-45deg text-primary me-1" aria-hidden="true"></i>Bağlantı Önizlemesi</label>
+                        <button type="button" id="removeLinkEmbedBtn" class="btn btn-link btn-sm text-muted text-decoration-none p-0" aria-label="Bağlantıyı kaldır"><i class="bi bi-x-lg" aria-hidden="true"></i> Kaldır</button>
+                    </div>
+                    <div class="input-group">
+                        <span class="input-group-text bg-soft"><i class="bi bi-globe2" aria-hidden="true"></i></span>
+                        <input type="url" id="postLinkUrl" class="form-control bg-soft" placeholder="https://ornek.com/haber">
+                    </div>
+                    <div id="linkLivePreviewBox" class="mt-2 d-none"></div>
+                </div>
 
-                        <div class="mb-3" id="mediaUploadGroup">
-                            <label class="form-label text-muted fw-semibold small">Medya (Maksimum 10 fotoğraf/video, dosya başı 10MB)</label>
-                            <input type="file" id="postMediaPage" class="d-none" accept="image/*,video/*" multiple>
-                            <div id="mediaDropzone" class="media-dropzone" role="button" tabindex="0" aria-label="Medya dosyası yükle">
-                                <i class="bi bi-cloud-arrow-up fs-2 text-primary d-block mb-1" aria-hidden="true"></i>
-                                <div class="fw-semibold small">Fotoğraf veya video sürükleyip bırak ya da seç</div>
-                                <div class="text-muted" style="font-size: 0.76rem;">PNG, JPG, WEBP, GIF, MP4 &middot; En fazla 10 dosya</div>
-                            </div>
-                            <div id="mediaPreviewList" class="media-preview-grid mt-2"></div>
+                <!-- Embedded Poll Block (toggled inside post) -->
+                <div class="create-embed-block mb-3 d-none" id="pollInputGroup">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <span class="small fw-semibold"><i class="bi bi-bar-chart-line text-primary me-1" aria-hidden="true"></i>Gömülü Anket</span>
+                        <button type="button" id="removePollEmbedBtn" class="btn btn-link btn-sm text-muted text-decoration-none p-0" aria-label="Anketi kaldır"><i class="bi bi-x-lg" aria-hidden="true"></i> Kaldır</button>
+                    </div>
+                    <div id="pollOptionsContainer" class="d-flex flex-column gap-2 mb-2">
+                        <div class="input-group poll-opt-row">
+                            <span class="input-group-text bg-soft poll-opt-index">1</span>
+                            <input type="text" class="form-control bg-soft poll-opt-input" maxlength="120" placeholder="Seçenek 1">
                         </div>
-
-                        <!-- OC / Spoiler / NSFW Flags -->
-                        <div class="d-flex flex-wrap gap-2 mb-4">
-                            <div>
-                                <input class="flag-chip-input" type="checkbox" id="flagOc">
-                                <label class="flag-chip" for="flagOc"><i class="bi bi-stars" aria-hidden="true"></i> OC (Orijinal İçerik)</label>
-                            </div>
-                            <div>
-                                <input class="flag-chip-input" type="checkbox" id="flagSpoiler">
-                                <label class="flag-chip" for="flagSpoiler"><i class="bi bi-eye-slash-fill" aria-hidden="true"></i> Spoiler</label>
-                            </div>
-                            <div>
-                                <input class="flag-chip-input" type="checkbox" id="flagNsfw">
-                                <label class="flag-chip flag-chip-nsfw" for="flagNsfw"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> NSFW (+18)</label>
-                            </div>
+                        <div class="input-group poll-opt-row">
+                            <span class="input-group-text bg-soft poll-opt-index">2</span>
+                            <input type="text" class="form-control bg-soft poll-opt-input" maxlength="120" placeholder="Seçenek 2">
                         </div>
-
-                        <div class="d-flex justify-content-end gap-2">
-                            <a href="/" class="btn btn-soft rounded-pill px-4">İptal</a>
-                            <button type="submit" class="btn btn-primary rounded-pill px-5 fw-semibold">Paylaş</button>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <button type="button" id="addPollOptionBtn" class="btn btn-sm btn-soft rounded-pill px-3">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i> Seçenek Ekle
+                        </button>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="small text-muted mb-0" for="pollDurationSelect">Süre:</label>
+                            <select id="pollDurationSelect" class="form-select form-select-sm w-auto bg-soft">
+                                <option value="1">1 Gün</option>
+                                <option value="3" selected>3 Gün</option>
+                                <option value="5">5 Gün</option>
+                                <option value="7">7 Gün</option>
+                            </select>
                         </div>
-                    </form>
+                    </div>
                 </div>
             </div>
-        </div>
+
+            <!-- Post Footer Preview (Embed Feature Toggles, Tags & Publish) -->
+            <div class="create-live-footer">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div id="embedTogglesGroup" class="d-flex flex-wrap gap-1">
+                        <button type="button" id="toggleMediaEmbedBtn" class="create-embed-toggle" aria-pressed="false">
+                            <i class="bi bi-image" aria-hidden="true"></i><span>Medya</span>
+                        </button>
+                        <button type="button" id="toggleLinkEmbedBtn" class="create-embed-toggle" aria-pressed="false">
+                            <i class="bi bi-link-45deg" aria-hidden="true"></i><span>Bağlantı</span>
+                        </button>
+                        <button type="button" id="togglePollEmbedBtn" class="create-embed-toggle" aria-pressed="false">
+                            <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span>Anket</span>
+                        </button>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-1 ms-md-auto">
+                        <div>
+                            <input class="flag-chip-input" type="checkbox" id="flagOc">
+                            <label class="flag-chip flag-chip-sm" for="flagOc"><i class="bi bi-stars" aria-hidden="true"></i> OC</label>
+                        </div>
+                        <div>
+                            <input class="flag-chip-input" type="checkbox" id="flagSpoiler">
+                            <label class="flag-chip flag-chip-sm" for="flagSpoiler"><i class="bi bi-eye-slash-fill" aria-hidden="true"></i> Spoiler</label>
+                        </div>
+                        <div>
+                            <input class="flag-chip-input" type="checkbox" id="flagNsfw">
+                            <label class="flag-chip flag-chip-sm flag-chip-nsfw" for="flagNsfw"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> NSFW</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="create-submit-row">
+                    <span class="text-muted small d-none d-sm-inline-flex align-items-center gap-1">
+                        <kbd class="create-kbd">Ctrl</kbd>+<kbd class="create-kbd">Enter</kbd> ile paylaş
+                    </span>
+                    <div class="d-flex align-items-center gap-2 ms-auto">
+                        <a href="/" class="btn btn-soft rounded-pill px-4">İptal</a>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">
+                            <i class="bi bi-send-fill me-1" aria-hidden="true"></i><span id="submitBtnLabel">Paylaş</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
     </div>
 </div>
 

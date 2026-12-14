@@ -11,7 +11,7 @@ const { PORT, NODE_ENV, CORS_ORIGIN, TRUST_PROXY } = require('./config/env');
 const { initDb, pool, closeDb } = require('./db/database');
 const { initSocket } = require('./socket');
 const errorHandler = require('./middleware/errorHandler');
-const { renderHtmlWithOg, appendAssetVersions, escapeXml } = require('./utils/ogHtml');
+const { renderHtmlWithOg, appendAssetVersions, injectPerformanceShell, rewriteJsModuleImports, escapeXml } = require('./utils/ogHtml');
 const { stripHtml, parseMediaList } = require('./utils/sanitize');
 const { logger, requestLogger } = require('./utils/logger');
 
@@ -109,8 +109,13 @@ function fullUrl(req) {
     return `${req.protocol}://${req.get('host')}${req.originalUrl}`;
 }
 
+function sendHtml(res, html) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.type('html').send(html);
+}
+
 app.get('/', (req, res) => {
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'index.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'index.html'), {
         title: 'Needit — Topluluklar, Tartışmalar ve Paylaşımlar',
         description: 'Topluluklara katıl, içerik paylaş, tartış ve keşfet.',
         url: fullUrl(req)
@@ -118,8 +123,7 @@ app.get('/', (req, res) => {
 });
 
 app.get('/login', (req, res) => {
-    res.set('Cache-Control', 'no-cache');
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
         title: 'Needit — Giriş Yap',
         description: 'Needit hesabına giriş yap veya yeni hesap oluştur.',
         url: fullUrl(req)
@@ -127,7 +131,7 @@ app.get('/login', (req, res) => {
 });
 
 app.get('/verify-email', (req, res) => {
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
         title: 'Needit — E-posta Doğrulama',
         description: 'Needit hesabınızın e-posta adresini doğrulayın.',
         url: fullUrl(req)
@@ -135,7 +139,7 @@ app.get('/verify-email', (req, res) => {
 });
 
 app.get('/reset-password', (req, res) => {
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'login.html'), {
         title: 'Needit — Şifre Sıfırlama',
         description: 'Needit hesabınız için yeni şifre belirleyin.',
         url: fullUrl(req)
@@ -143,8 +147,7 @@ app.get('/reset-password', (req, res) => {
 });
 
 app.get('/welcome', (req, res) => {
-    res.set('Cache-Control', 'no-cache');
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'welcome.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'welcome.html'), {
         title: 'Needit — Hoş Geldin!',
         description: 'Kullanıcı adını seç, profilini tamamla ve Needit topluluklarını keşfet.',
         url: fullUrl(req)
@@ -152,8 +155,7 @@ app.get('/welcome', (req, res) => {
 });
 
 app.get('/settings', (req, res) => {
-    res.set('Cache-Control', 'no-cache');
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'settings.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'settings.html'), {
         title: 'Needit — Ayarlar & Geri Bildirim',
         description: 'Hesap ayarları, görünüm tercihleri ve açık beta geri bildirim panosu.',
         url: fullUrl(req)
@@ -165,7 +167,7 @@ app.get('/feedback', (_req, res) => {
 });
 
 app.get('/submit', (req, res) => {
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'create.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'create.html'), {
         title: 'Needit — Gönderi Oluştur',
         description: 'Topluluğunda yeni bir gönderi, bağlantı veya anket paylaş.',
         url: fullUrl(req)
@@ -174,7 +176,7 @@ app.get('/submit', (req, res) => {
 
 app.get('/search', (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'search.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'search.html'), {
         title: q ? `${q} — Needit Arama` : 'Needit — Arama',
         description: 'Gönderi, topluluk ve kullanıcı ara.',
         url: fullUrl(req)
@@ -200,7 +202,7 @@ app.get('/m/:id', async (req, res) => {
             // fallback to default metadata
         }
     }
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'index.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'index.html'), {
         title,
         description,
         url: fullUrl(req)
@@ -274,7 +276,7 @@ app.get('/n/:name', async (req, res) => {
     } catch {
         // fallback to default metadata
     }
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'community.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'community.html'), {
         title,
         description,
         url: fullUrl(req),
@@ -329,7 +331,7 @@ async function servePostPrettyRoute(req, res) {
         }
     }
 
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'post.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'post.html'), {
         title,
         description,
         url: fullUrl(req),
@@ -360,7 +362,7 @@ app.get('/u/:username', async (req, res) => {
     } catch {
         // fallback to default metadata
     }
-    res.type('html').send(renderHtmlWithOg(path.join(PUBLIC_DIR, 'profile.html'), {
+    sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'profile.html'), {
         title,
         description,
         url: fullUrl(req),
@@ -412,19 +414,47 @@ app.get('/sitemap.xml', async (req, res) => {
 });
 
 const JS_PUBLIC_DIR = path.join(PUBLIC_DIR, 'js') + path.sep;
+const CSS_PUBLIC_DIR = path.join(PUBLIC_DIR, 'css') + path.sep;
+const SW_PUBLIC_PATH = path.join(PUBLIC_DIR, 'sw.js');
 app.get(/^\/[a-z0-9_-]+\.html$/i, (req, res, next) => {
     const filePath = path.join(PUBLIC_DIR, path.basename(req.path));
     if (!fs.existsSync(filePath)) return next();
-    res.set('Cache-Control', 'no-cache');
-    res.type('html').send(appendAssetVersions(fs.readFileSync(filePath, 'utf8'), PUBLIC_DIR));
+    sendHtml(res, appendAssetVersions(injectPerformanceShell(fs.readFileSync(filePath, 'utf8')), PUBLIC_DIR));
+});
+
+app.get(/^\/js\/(.+\.js)$/i, (req, res, next) => {
+    const rel = String(req.params[0] || '').replace(/^\/+/, '');
+    const fullPath = path.resolve(JS_PUBLIC_DIR, rel);
+    if (!fullPath.startsWith(JS_PUBLIC_DIR) || !fs.existsSync(fullPath)) {
+        return next();
+    }
+    const ver = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+    if (ver) {
+        const src = fs.readFileSync(fullPath, 'utf8');
+        res.set('Cache-Control', NODE_ENV === 'production' ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
+        return res.type('application/javascript; charset=utf-8').send(rewriteJsModuleImports(src, ver));
+    }
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.sendFile(fullPath);
 });
 
 app.use(express.static(PUBLIC_DIR, {
     etag: true,
     maxAge: NODE_ENV === 'production' ? '1d' : 0,
     setHeaders(res, filePath) {
-        if (filePath.startsWith(JS_PUBLIC_DIR) && filePath.endsWith('.js') && !res.req?.query?.v) {
-            res.setHeader('Cache-Control', 'no-cache');
+        if (filePath === SW_PUBLIC_PATH) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            return;
+        }
+        const isJsOrCss =
+            (filePath.startsWith(JS_PUBLIC_DIR) && filePath.endsWith('.js')) ||
+            (filePath.startsWith(CSS_PUBLIC_DIR) && filePath.endsWith('.css'));
+        if (isJsOrCss) {
+            if (!res.req?.query?.v) {
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            } else if (NODE_ENV === 'production') {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
         }
     }
 }));
@@ -466,10 +496,10 @@ app.use('/api', (_req, res) => {
 
 // Custom 404 HTML page for unknown web paths
 app.use((_req, res) => {
-    res.status(404)
-        .set('Cache-Control', 'no-cache')
-        .type('html')
-        .send(appendAssetVersions(fs.readFileSync(path.join(PUBLIC_DIR, '404.html'), 'utf8'), PUBLIC_DIR));
+    sendHtml(
+        res.status(404),
+        appendAssetVersions(injectPerformanceShell(fs.readFileSync(path.join(PUBLIC_DIR, '404.html'), 'utf8')), PUBLIC_DIR)
+    );
 });
 
 // Centralized Error Handler
@@ -496,7 +526,7 @@ if (require.main === module) {
         const forceTimer = setTimeout(() => {
             logger.error('graceful_shutdown_timeout');
             process.exit(1);
-        }, 5000);
+        }, 1000);
         forceTimer.unref();
 
         server.close(async () => {

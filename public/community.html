@@ -32,7 +32,7 @@
                 <div class="d-flex align-items-end gap-3">
                     <div id="commIconHost"></div>
                     <div class="pt-2">
-                        <h3 class="fw-bold mb-0" id="commDisplayName">Yükleniyor...</h3>
+                        <h1 class="h3 fw-bold mb-0" id="commDisplayName">Yükleniyor...</h1>
                         <div class="d-flex align-items-center flex-wrap gap-2">
                             <span class="text-muted small" id="commSlug">n/...</span>
                             <span class="badge rounded-pill bg-soft border text-muted d-inline-flex align-items-center gap-1" style="font-size:0.72rem;">
@@ -81,7 +81,18 @@
                     </div>
                 </div>
 
-                <div id="communityPostsContainer"></div>
+                <div id="communityPostsContainer">
+                    <div class="skeleton-card mb-3" aria-hidden="true">
+                        <div class="skeleton-line w-25 mb-2"></div>
+                        <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                        <div class="skeleton-line w-100"></div>
+                    </div>
+                    <div class="skeleton-card mb-3" aria-hidden="true">
+                        <div class="skeleton-line w-25 mb-2"></div>
+                        <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                        <div class="skeleton-line w-50"></div>
+                    </div>
+                </div>
 
                 <div id="communitySentinel" class="py-2"></div>
                 <div class="text-center mt-2">
@@ -91,7 +102,7 @@
 
             <div id="commWikiPane" class="card rounded-4 d-none">
                 <div class="card-body p-4">
-                    <h5 class="fw-bold mb-3"><i class="bi bi-journal-richtext text-primary me-2"></i>Topluluk Wiki</h5>
+                    <h2 class="h5 fw-bold mb-3"><i class="bi bi-journal-richtext text-primary me-2"></i>Topluluk Wiki</h2>
                     <div id="commWikiContent" class="wiki-body text-muted">Bu topluluk için henüz wiki eklenmemiş.</div>
                 </div>
             </div>
@@ -101,7 +112,7 @@
         <aside class="col-12 col-lg-4">
             <div class="card rounded-4 mb-3">
                 <div class="card-body">
-                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Topluluk Hakkında</h6>
+                    <h2 class="h6 fw-bold text-uppercase small text-muted mb-2">Topluluk Hakkında</h2>
                     <p class="small mb-3" id="commDesc"></p>
                     <div class="d-flex justify-content-between small mb-2">
                         <span class="text-muted">Üyeler</span>
@@ -128,7 +139,7 @@
 
             <div class="card rounded-4 mb-3">
                 <div class="card-body">
-                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Topluluk Kuralları</h6>
+                    <h2 class="h6 fw-bold text-uppercase small text-muted mb-2">Topluluk Kuralları</h2>
                     <div id="commRulesList" class="accordion accordion-flush small">
                         <div class="text-muted">Henüz kural eklenmemiş.</div>
                     </div>
@@ -137,7 +148,7 @@
 
             <div class="card rounded-4">
                 <div class="card-body">
-                    <h6 class="fw-bold text-uppercase small text-muted mb-2">Moderatörler</h6>
+                    <h2 class="h6 fw-bold text-uppercase small text-muted mb-2">Moderatörler</h2>
                     <div id="commModsList" class="d-flex flex-column gap-2 small"></div>
                 </div>
             </div>
@@ -150,7 +161,7 @@
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content rounded-4 shadow">
       <div class="modal-header border-bottom-0 pb-0">
-        <h5 class="modal-title fw-bold"><i class="bi bi-shield-check text-primary me-2"></i>Moderasyon Araçları</h5>
+        <h2 class="h5 modal-title fw-bold"><i class="bi bi-shield-check text-primary me-2"></i>Moderasyon Araçları</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
       </div>
       <div class="modal-body">
@@ -256,7 +267,7 @@
             </div>
             <div id="modTeamSection" class="d-none">
               <hr>
-              <h6 class="fw-bold small mb-2">Moderatör Ekle (Admin)</h6>
+              <h3 class="h6 fw-bold small mb-2">Moderatör Ekle (Admin)</h3>
               <form id="modAddForm" class="d-flex gap-2">
                 <input type="text" id="newModUsername" class="form-control form-control-sm bg-soft" placeholder="Kullanıcı adı" required>
                 <button type="submit" class="btn btn-sm btn-soft rounded-pill px-3">Ekle</button>

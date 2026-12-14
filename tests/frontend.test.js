@@ -140,6 +140,27 @@ describe('Needit Frontend Assets, CSP & Module Integrity Tests', () => {
         }
     });
 
+    it('sends no-store headers on HTML, sw.js, and unversioned ES modules while rewriting versioned JS imports and SSR navbar shell', async () => {
+        for (const p of ['/', '/submit', '/sw.js', '/js/navbar.js']) {
+            const res = await request(baseUrl).get(p);
+            assert.equal(res.status, 200, `${p} should return 200`);
+            assert.match(String(res.headers['cache-control'] || ''), /no-store/i, `${p} missing no-store Cache-Control`);
+        }
+
+        const homeRes = await request(baseUrl).get('/');
+        assert.match(homeRes.text, /data-ssr-shell="true"/);
+        assert.match(homeRes.text, /fonts\.googleapis\.com/);
+
+        const versionedJs = await request(baseUrl).get('/js/pages/feed.js?v=testver');
+        assert.equal(versionedJs.status, 200);
+        assert.match(versionedJs.text, /\.\.\/navbar\.js\?v=testver/);
+
+        const swRes = await request(baseUrl).get('/sw.js');
+        assert.match(swRes.text, /needit-shell-v6/);
+        assert.match(swRes.text, /\/js\//);
+        assert.match(swRes.text, /\/css\//);
+    });
+
     it('verifies all relative ES module imports in public/js resolve to existing files', () => {
         const jsFiles = walkJsFiles(path.join(PUBLIC_DIR, 'js'));
         assert.ok(jsFiles.length >= 10);

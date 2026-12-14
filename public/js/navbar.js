@@ -6,13 +6,14 @@ import { openDmModal, onNotificationEvent, onDmUnreadChange, getDmUnreadCount } 
 import { profileUrl, communityUrl } from './routes.js';
 import { initHoverCards } from './hoverCard.js';
 import { showToast } from './toast.js';
-import { openCreateCommunityModal } from './createCommunityModal.js';
 import { initCommandPalette, openCommandPalette } from './commandPalette.js';
 import { syncPushSubscriptionIfGranted } from './push.js';
 
 let notificationsBound = false;
 let dmBadgeBound = false;
 let connectionBannerBound = false;
+let docClickBound = false;
+let lastNavSignature = null;
 const RECENT_SEARCH_KEY = 'needit_recent_searches';
 
 function initConnectionBanner() {
@@ -226,6 +227,19 @@ export function renderNavbar() {
     const params = new URLSearchParams(window.location.search);
     const currentQ = params.get('q') || '';
     const avatar = user ? safeUrl(user.avatar_url) : '';
+    const isCreatePage = window.location.pathname === '/submit' || window.location.pathname === '/create.html';
+
+    const signature = `${user ? `${user.id}:${user.username}:${avatar}:${user.email_verified ? 1 : 0}` : 'guest'}|${currentQ}|${isCreatePage ? 1 : 0}`;
+    if (lastNavSignature === signature && host.querySelector('.needit-navbar:not([data-ssr-shell])')) {
+        if (user) {
+            const karmaEl = document.getElementById('karmaScore');
+            const coinEl = document.getElementById('coinScore');
+            if (karmaEl) karmaEl.textContent = String(user.karma ?? 0);
+            if (coinEl) coinEl.textContent = String(user.coins ?? 0);
+        }
+        return;
+    }
+    lastNavSignature = signature;
 
     const showVerifyBanner = Boolean(
         user &&
@@ -236,53 +250,41 @@ export function renderNavbar() {
 
     host.innerHTML = `
     <nav class="navbar navbar-expand-lg needit-navbar sticky-top">
-        <div class="container gap-2 py-1">
-            <a class="navbar-brand brand-logo fs-4 me-2" href="/">
+        <div class="container needit-shell nav-bar-inner">
+            <a class="navbar-brand brand-logo fs-4 me-1 me-lg-2" href="/">
                 <span class="brand-mark"><i class="bi bi-chat-square-quote-fill" aria-hidden="true"></i></span>
                 <span>Needit<span class="brand-dot">.</span></span>
             </a>
 
-            <form id="navSearchForm" class="d-none d-md-block flex-grow-1 mx-lg-3 position-relative" style="max-width: 440px;">
+            <form id="navSearchForm" class="d-none d-md-block nav-search-slot position-relative">
                 <div class="input-group input-group-sm nav-search-group align-items-center">
-                    <span class="input-group-text ps-3"><i class="bi bi-search text-muted"></i></span>
-                    <input type="search" id="navSearchInput" class="form-control py-2" autocomplete="off" placeholder="Gönderi, topluluk veya kullanıcı ara..." value="${escapeHtml(currentQ)}">
-                    <kbd class="search-kbd d-none d-md-inline">/</kbd>
+                    <span class="input-group-text ps-3"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
+                    <input type="search" id="navSearchInput" class="form-control" autocomplete="off" placeholder="Gönderi, topluluk veya kullanıcı ara..." value="${escapeHtml(currentQ)}">
+                    <button type="button" id="openCmdPaletteBtn" class="nav-kbd-trigger d-none d-md-inline-flex" title="Hızlı Komut Paleti (Ctrl+K)" aria-label="Hızlı Komut Paleti">
+                        <span>Ctrl K</span>
+                    </button>
                 </div>
                 <div id="searchTypeahead" class="search-typeahead d-none" role="listbox"></div>
             </form>
 
-            <div class="d-flex align-items-center gap-2 ms-auto">
-                <button type="button" id="openCmdPaletteBtn" class="nav-icon-btn d-none d-md-inline-flex" title="Hızlı Komut Paleti (Ctrl+K)" aria-label="Hızlı Komut Paleti">
-                    <i class="bi bi-terminal" aria-hidden="true"></i>
-                </button>
-                <a href="/settings" class="nav-icon-btn" title="Ayarlar &amp; Geri Bildirim" aria-label="Ayarlar">
-                    <i class="bi bi-gear"></i>
-                </a>
-                <button type="button" id="themeToggleBtn" class="nav-icon-btn" title="Tema Değiştir" aria-label="Tema Değiştir">
-                    <i data-theme-icon class="bi bi-moon-stars-fill"></i>
-                </button>
-
+            <div class="nav-right-actions d-flex align-items-center gap-2 ms-auto">
                 ${user ? `
-                    <div class="dropdown d-none d-md-inline-block">
-                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 dropdown-toggle d-inline-flex align-items-center gap-1 fw-semibold" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-plus-lg"></i> <span>Oluştur</span>
-                        </button>
-                        <ul class="dropdown-menu dropdown-menu-end shadow rounded-4">
-                            <li><a class="dropdown-item" href="/submit"><i class="bi bi-pencil-square me-2 text-primary" aria-hidden="true"></i>Yeni Gönderi</a></li>
-                            <li><button type="button" class="dropdown-item" id="navCreateCommunityBtn"><i class="bi bi-people-fill me-2 text-primary" aria-hidden="true"></i>Yeni Topluluk</button></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><a class="dropdown-item" href="/settings?tab=feedback"><i class="bi bi-megaphone me-2 text-muted" aria-hidden="true"></i>Geri Bildirim (Beta)</a></li>
-                        </ul>
-                    </div>
-                    <button type="button" id="navDmBtn" class="btn btn-sm btn-soft rounded-pill px-2 px-md-3 d-none d-md-inline-flex" title="Mesajlar" aria-label="Mesajlar">
-                        <i class="bi bi-chat-dots"></i><span class="d-none d-lg-inline">Mesajlar</span>
-                        <span id="dmUnreadBadge" class="badge rounded-pill bg-danger ms-1 d-none" style="font-size: 0.65rem;">0</span>
+                    <a href="/submit" class="btn btn-primary nav-create-btn fw-semibold d-none d-md-inline-flex ${isCreatePage ? 'is-current' : ''}">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                        <span>Paylaş</span>
+                    </a>
+
+                    <span class="nav-divider d-none d-md-inline-block" aria-hidden="true"></span>
+
+                    <button type="button" id="navDmBtn" class="nav-icon-btn position-relative d-none d-md-inline-flex" title="Mesajlar" aria-label="Mesajlar">
+                        <i class="bi bi-chat-dots" aria-hidden="true"></i>
+                        <span id="dmUnreadBadge" class="nav-dot-badge badge rounded-pill bg-danger d-none">0</span>
                     </button>
 
                     <div class="dropdown">
                         <button type="button" id="notifBellBtn" class="nav-icon-btn position-relative" data-bs-toggle="dropdown" aria-expanded="false" title="Bildirimler" aria-label="Bildirimler">
-                            <i class="bi bi-bell"></i>
-                            <span id="notifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none" style="font-size: 0.65rem;">0</span>
+                            <i class="bi bi-bell" aria-hidden="true"></i>
+                            <span id="notifBadge" class="nav-dot-badge badge rounded-pill bg-danger d-none">0</span>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end shadow rounded-4 p-0 overflow-hidden notif-dropdown-menu">
                             <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
@@ -295,32 +297,86 @@ export function renderNavbar() {
                         </div>
                     </div>
 
-                    <a href="${profileUrl(user.username)}" class="nav-profile-pill ms-1 d-none d-md-inline-flex">
-                        ${avatar
-                            ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:28px;height:28px;" alt="${escapeHtml(user.username)}">`
-                            : `<div class="post-avatar mb-0" style="width:28px;height:28px;font-size:0.75rem;">${escapeHtml(user.username.charAt(0).toUpperCase())}</div>`
-                        }
-                        <span class="fw-semibold small d-none d-md-inline">${escapeHtml(user.username)}</span>
-                        <span class="karma-pill d-none d-md-inline-flex" title="Karma">
-                            <i class="bi bi-star-fill"></i> <span id="karmaScore">${user.karma}</span>
-                        </span>
-                        <span class="coin-pill d-none d-lg-inline-flex" title="Coin Bakiyesi">
-                            <i class="bi bi-coin" aria-hidden="true"></i> <span id="coinScore">${user.coins ?? 0}</span>
-                        </span>
-                    </a>
-                    <button type="button" id="logoutBtn" class="nav-icon-btn text-danger d-none d-md-inline-flex" title="Çıkış Yap" aria-label="Çıkış Yap">
-                        <i class="bi bi-box-arrow-right"></i>
+                    <button type="button" id="themeToggleBtn" class="nav-icon-btn" title="Tema Değiştir" aria-label="Tema Değiştir">
+                        <i data-theme-icon class="bi bi-moon-stars-fill" aria-hidden="true"></i>
                     </button>
+
+                    <a href="/settings" class="nav-icon-btn d-md-none" title="Ayarlar &amp; Geri Bildirim" aria-label="Ayarlar">
+                        <i class="bi bi-gear" aria-hidden="true"></i>
+                    </a>
+
+                    <div class="dropdown d-none d-md-inline-block">
+                        <button type="button" id="navAccountBtn" class="nav-profile-trigger" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Hesap menüsü">
+                            ${avatar
+                                ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:26px;height:26px;" alt="${escapeHtml(user.username)}">`
+                                : `<div class="post-avatar mb-0" style="width:26px;height:26px;font-size:0.74rem;">${escapeHtml(user.username.charAt(0).toUpperCase())}</div>`
+                            }
+                            <span class="nav-profile-name">${escapeHtml(user.username)}</span>
+                            <i class="bi bi-chevron-down nav-profile-chevron" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow rounded-4 nav-account-menu">
+                            <li>
+                                <div class="nav-account-header">
+                                    <div class="d-flex align-items-center gap-2 mb-2">
+                                        ${avatar
+                                            ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:32px;height:32px;" alt="${escapeHtml(user.username)}">`
+                                            : `<div class="post-avatar mb-0" style="width:32px;height:32px;font-size:0.82rem;">${escapeHtml(user.username.charAt(0).toUpperCase())}</div>`
+                                        }
+                                        <div class="min-w-0">
+                                            <div class="fw-bold small text-truncate">u/${escapeHtml(user.username)}</div>
+                                            <div class="text-muted" style="font-size:0.72rem;">Needit Üyesi</div>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <span class="karma-pill" title="Karma">
+                                            <i class="bi bi-star-fill" aria-hidden="true"></i> <span id="karmaScore">${user.karma}</span>
+                                        </span>
+                                        <span class="coin-pill" title="Coin Bakiyesi">
+                                            <i class="bi bi-coin" aria-hidden="true"></i> <span id="coinScore">${user.coins ?? 0}</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </li>
+                            <li>
+                                <a class="dropdown-item rounded-3" href="${profileUrl(user.username)}">
+                                    <i class="bi bi-person me-2 text-muted" aria-hidden="true"></i>Profilim
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item rounded-3" href="/settings">
+                                    <i class="bi bi-gear me-2 text-muted" aria-hidden="true"></i>Ayarlar
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item rounded-3" href="/settings?tab=feedback">
+                                    <i class="bi bi-megaphone me-2 text-muted" aria-hidden="true"></i>Geri Bildirim (Beta)
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider my-1"></li>
+                            <li>
+                                <button type="button" id="logoutBtn" class="dropdown-item rounded-3 nav-logout-item">
+                                    <i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i>Çıkış Yap
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
                 ` : `
-                    <a href="/login" class="btn btn-soft btn-sm rounded-pill px-3">Giriş Yap</a>
-                    <a href="/login?tab=register" class="btn btn-primary btn-sm rounded-pill px-3 d-none d-sm-inline-block fw-semibold">Kayıt Ol</a>
+                    <a href="/settings" class="nav-icon-btn" title="Ayarlar &amp; Geri Bildirim" aria-label="Ayarlar">
+                        <i class="bi bi-gear" aria-hidden="true"></i>
+                    </a>
+                    <button type="button" id="themeToggleBtn" class="nav-icon-btn" title="Tema Değiştir" aria-label="Tema Değiştir">
+                        <i data-theme-icon class="bi bi-moon-stars-fill" aria-hidden="true"></i>
+                    </button>
+                    <span class="nav-divider d-none d-sm-inline-block" aria-hidden="true"></span>
+                    <a href="/login" class="btn btn-soft nav-action-pill">Giriş Yap</a>
+                    <a href="/login?tab=register" class="btn btn-primary nav-action-pill fw-semibold d-none d-sm-inline-flex">Kayıt Ol</a>
                 `}
             </div>
         </div>
     </nav>
     ${showVerifyBanner ? `
         <div id="verifyEmailBanner" class="verify-email-banner">
-            <div class="container d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
+            <div class="container needit-shell d-flex align-items-center justify-content-between flex-wrap gap-2 py-2">
                 <div class="d-flex align-items-center gap-2 small fw-medium">
                     <i class="bi bi-envelope-exclamation-fill" aria-hidden="true"></i>
                     <span>E-posta adresiniz (<strong>${escapeHtml(user.email)}</strong>) henüz doğrulanmadı.</span>
@@ -340,10 +396,11 @@ export function renderNavbar() {
     initCommandPalette();
     initConnectionBanner();
     document.getElementById('openCmdPaletteBtn')?.addEventListener('click', () => openCommandPalette());
-    document.getElementById('navCreateCommunityBtn')?.addEventListener('click', () => openCreateCommunityModal());
     if ('serviceWorker' in navigator && !window.__needitSwRegistered) {
         window.__needitSwRegistered = true;
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
+        navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+            .then((reg) => reg.update().catch(() => {}))
+            .catch(() => {});
         navigator.serviceWorker.addEventListener('message', (event) => {
             if (event.data?.type === 'needit:open-dm') {
                 openDmModal(event.data.senderId || null, event.data.senderUsername || null);
@@ -505,11 +562,17 @@ export function renderNavbar() {
         }
     });
 
-    document.addEventListener('click', (e) => {
-        if (searchForm && !searchForm.contains(e.target)) {
-            closeTypeahead();
-        }
-    });
+    if (!docClickBound) {
+        docClickBound = true;
+        document.addEventListener('click', (e) => {
+            const activeForm = document.getElementById('navSearchForm');
+            const activeTa = document.getElementById('searchTypeahead');
+            if (activeForm && activeTa && !activeForm.contains(e.target)) {
+                activeTa.classList.add('d-none');
+                activeTa.innerHTML = '';
+            }
+        });
+    }
 
     searchForm?.addEventListener('submit', (e) => {
         e.preventDefault();

@@ -29,10 +29,10 @@
                 <div class="profile-banner"></div>
                 <div class="card-body px-4 pb-4 pt-0">
                     <div class="d-flex justify-content-center mb-3 profile-avatar-wrap">
-                        <img id="profileAvatar" src="" alt="Avatar" class="rounded-circle d-none object-fit-cover profile-avatar-ring">
+                        <img id="profileAvatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Avatar" class="rounded-circle d-none object-fit-cover profile-avatar-ring">
                         <div id="profileAvatarFallback" class="rounded-circle d-flex align-items-center justify-content-center text-white fw-bold profile-avatar-ring" style="background: var(--primary-color); font-size: 2.8rem;"></div>
                     </div>
-                    <h3 class="fw-bold mb-1" id="profileUsername">Yükleniyor...</h3>
+                    <h1 class="h3 fw-bold mb-1" id="profileUsername">Yükleniyor...</h1>
                     <p class="text-muted mb-2" id="profileBio"></p>
                     <div class="text-muted small mb-3">
                         <i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Katılma (Cake Day): <span id="profileJoined"></span>
@@ -108,7 +108,18 @@
 
             <div class="tab-content" id="profileTabsContent">
                 <div class="tab-pane fade show active" id="overviewPane" role="tabpanel">
-                    <div id="userOverviewContainer"><div class="text-center text-muted p-4">Yükleniyor...</div></div>
+                    <div id="userOverviewContainer">
+                        <div class="skeleton-card mb-3" aria-hidden="true">
+                            <div class="skeleton-line w-25 mb-2"></div>
+                            <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                            <div class="skeleton-line w-50"></div>
+                        </div>
+                        <div class="skeleton-card mb-3" aria-hidden="true">
+                            <div class="skeleton-line w-25 mb-2"></div>
+                            <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                            <div class="skeleton-line w-50"></div>
+                        </div>
+                    </div>
                 </div>
                 <div class="tab-pane fade" id="postsPane" role="tabpanel">
                     <div id="userPostsContainer"><div class="text-center text-muted p-4">Gönderiler yükleniyor...</div></div>
@@ -138,7 +149,7 @@
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content rounded-4 shadow">
             <div class="modal-header border-bottom-0 pb-0">
-                <h5 class="modal-title fw-bold">Profili Düzenle</h5>
+                <h2 class="h5 modal-title fw-bold">Profili Düzenle</h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
             </div>
             <div class="modal-body">
@@ -159,7 +170,7 @@
                         <hr>
                         <form id="changeEmailForm" class="mb-4">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                <h6 class="fw-bold small mb-0">E-posta &amp; Doğrulama</h6>
+                                <h3 class="h6 fw-bold small mb-0">E-posta &amp; Doğrulama</h3>
                                 <div class="d-flex align-items-center gap-2">
                                     <span id="profileGoogleBadge" class="badge rounded-pill bg-soft text-muted border d-none"><i class="bi bi-google me-1" aria-hidden="true"></i>Google bağlı</span>
                                     <span id="profileEmailStatusBadge" class="badge rounded-pill bg-soft text-muted border">Eklenmedi</span>
@@ -178,7 +189,7 @@
                         </form>
                         <hr>
                         <form id="changePasswordForm">
-                            <h6 id="changePasswordTitle" class="fw-bold small mb-2">Şifre Değiştir</h6>
+                            <h3 id="changePasswordTitle" class="h6 fw-bold small mb-2">Şifre Değiştir</h3>
                             <p id="googleNoPasswordHint" class="text-muted small mb-2 d-none">Google ile giriş yapıyorsunuz. Şifre ile giriş, e-posta değişikliği veya hesap silme için buradan bir şifre oluşturabilirsiniz.</p>
                             <div class="row g-2 mb-2">
                                 <div id="currentPasswordWrap" class="col-md-6">
@@ -194,7 +205,7 @@
 
                     <div class="tab-pane fade" id="accountPrefsTab">
                         <form id="notifPrefsForm" class="mb-4">
-                            <h6 class="fw-bold small mb-2">Bildirim Tercihleri</h6>
+                            <h3 class="h6 fw-bold small mb-2">Bildirim Tercihleri</h3>
                             <div class="row g-2 mb-3 small">
                                 <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="comment" checked> Gönderi yorumları</label></div>
                                 <div class="col-6"><label class="form-check-label d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" data-notif-pref="reply" checked> Yorum yanıtları</label></div>
@@ -208,14 +219,14 @@
                         <hr>
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
                             <div>
-                                <h6 class="fw-bold small mb-0">Verilerini İndir</h6>
+                                <h3 class="h6 fw-bold small mb-0">Verilerini İndir</h3>
                                 <span class="text-muted small">Profil, gönderi ve yorumlarının JSON yedeğini al.</span>
                             </div>
                             <button type="button" id="exportDataBtn" class="btn btn-soft btn-sm rounded-pill px-3"><i class="bi bi-download me-1"></i>JSON İndir</button>
                         </div>
                         <hr>
                         <form id="deleteAccountForm">
-                            <h6 class="fw-bold small text-danger mb-2">Hesabı Kalıcı Olarak Sil</h6>
+                            <h3 class="h6 fw-bold small text-danger mb-2">Hesabı Kalıcı Olarak Sil</h3>
                             <div class="d-flex gap-2">
                                 <input type="password" id="deleteAccountPassword" class="form-control form-control-sm bg-soft" placeholder="Onaylamak için şifreniz" required>
                                 <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 text-nowrap">Hesabı Sil</button>
@@ -226,7 +237,7 @@
                     <div class="tab-pane fade" id="avatarBuilder">
                         <div class="row align-items-center">
                             <div class="col-md-5 text-center mb-3 mb-md-0">
-                                <img id="previewAvatar" src="" alt="Önizleme" class="rounded-circle border bg-soft" style="width: 150px; height: 150px;">
+                                <img id="previewAvatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Önizleme" class="rounded-circle border bg-soft" style="width: 150px; height: 150px;">
                             </div>
                             <div class="col-md-7">
                                 <label class="form-label small">Saç / Şapka</label>
@@ -256,7 +267,7 @@
                         <input type="file" id="customAvatarFile" class="form-control bg-soft mb-3" accept="image/*">
                         <div id="cropperContainer" class="mb-3 d-none text-center">
                             <div style="max-height: 320px; width: 100%; overflow: hidden; display: inline-block;">
-                                <img id="cropperImage" src="" style="max-width: 100%; display: block;" alt="">
+                                <img id="cropperImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" style="max-width: 100%; display: block;" alt="">
                             </div>
                             <p class="small text-muted mt-2">Fare tekerleğiyle yakınlaştırıp sürükleyerek ortalayabilirsiniz.</p>
                         </div>

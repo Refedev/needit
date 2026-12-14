@@ -9,7 +9,6 @@ import { communityUrl } from '../routes.js';
 import { initShortcuts, resetShortcutSelection } from '../shortcuts.js';
 import { renderRecentPostsWidget, clearRecentPosts } from '../recent.js';
 import { confirmDialog } from '../confirm.js';
-import { openCreateCommunityModal } from '../createCommunityModal.js';
 
 let pendingNewPosts = 0;
 
@@ -341,14 +340,6 @@ function bindFeedEvents() {
         openDmModal();
     });
 
-    document.getElementById('openCreateCommunityBtn')?.addEventListener('click', () => {
-        openCreateCommunityModal();
-    });
-
-    document.getElementById('mobileCreateCommunityBtn')?.addEventListener('click', () => {
-        openCreateCommunityModal();
-    });
-
     document.getElementById('liveNewPostsBtn')?.addEventListener('click', () => {
         pendingNewPosts = 0;
         document.getElementById('liveNewPostsBtn')?.classList.add('d-none');
@@ -388,9 +379,9 @@ function bindFeedEvents() {
 }
 
 (async () => {
-    await initAuth();
     renderNavbar();
-    initRealtime();
+    renderComposerOrGuestBanner();
+    bindFeedEvents();
 
     onSocketEvent('new_post', (data) => {
         const me = getCurrentUser();
@@ -406,7 +397,12 @@ function bindFeedEvents() {
         }
     });
 
+    const authPromise = initAuth();
+    const initialPublicLoads = Promise.all([loadCommunities(), loadPosts()]);
+
+    await authPromise;
+    renderNavbar();
+    initRealtime();
     renderComposerOrGuestBanner();
-    bindFeedEvents();
-    await Promise.all([loadCommunities(), loadCustomFeeds(), loadActiveCustomFeedBanner(), loadPosts()]);
+    await Promise.all([initialPublicLoads, loadCustomFeeds(), loadActiveCustomFeedBanner()]);
 })();

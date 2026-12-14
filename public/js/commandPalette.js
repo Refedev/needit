@@ -4,7 +4,6 @@ import { escapeHtml } from './sanitize.js';
 import { toggleTheme } from './theme.js';
 import { communityUrl, profileUrl } from './routes.js';
 import { openDmModal } from './dm.js';
-import { openCreateCommunityModal } from './createCommunityModal.js';
 
 let initialized = false;
 let currentItems = [];
@@ -17,7 +16,6 @@ function buildStaticCommands() {
     const list = [
         { id: 'home', label: 'Ana Akış', sub: 'Tüm gönderiler', icon: 'bi-house-door-fill', action: () => { window.location.href = '/'; } },
         { id: 'submit', label: 'Yeni Gönderi Paylaş', sub: '/submit', icon: 'bi-plus-square-fill', action: () => { window.location.href = '/submit'; } },
-        { id: 'create-comm', label: 'Yeni Topluluk Oluştur', sub: 'n/... topluluğu kur', icon: 'bi-people-fill', action: () => openCreateCommunityModal() },
         { id: 'search', label: 'Gelişmiş Arama', sub: '/search', icon: 'bi-search', action: () => { window.location.href = '/search'; } },
         { id: 'settings', label: 'Ayarlar', sub: '/settings', icon: 'bi-gear-fill', action: () => { window.location.href = '/settings'; } },
         { id: 'feedback', label: 'Geri Bildirim Gönder (Beta)', sub: '/settings?tab=feedback', icon: 'bi-megaphone-fill', action: () => { window.location.href = '/settings?tab=feedback'; } },

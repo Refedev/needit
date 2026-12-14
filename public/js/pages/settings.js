@@ -5,17 +5,19 @@ import { getThemePreference, setTheme, getDensity, setDensity, getNsfwMode, setN
 import { showToast } from '../toast.js';
 import { confirmDialog } from '../confirm.js';
 import { escapeHtml, safeUrl, formatRelativeTime } from '../sanitize.js';
-import { profileUrl } from '../routes.js';
+import { profileUrl, communityUrl } from '../routes.js';
 import { getPushState, subscribeToPush, unsubscribeFromPush, sendTestPush } from '../push.js';
+import { slugifyCommunityName } from '../createCommunityModal.js';
 
-const VALID_TABS = new Set(['account', 'appearance', 'notifications', 'privacy', 'feedback']);
+const VALID_TABS = new Set(['account', 'appearance', 'notifications', 'privacy', 'feedback', 'communities']);
 
 const TAB_PANES = {
     account: 'settingsPaneAccount',
     appearance: 'settingsPaneAppearance',
     notifications: 'settingsPaneNotifications',
     privacy: 'settingsPanePrivacy',
-    feedback: 'settingsPaneFeedback'
+    feedback: 'settingsPaneFeedback',
+    communities: 'settingsPaneCommunities'
 };
 
 const CATEGORY_META = {
@@ -30,6 +32,12 @@ let selectedRating = null;
 let feedbackFilter = 'all';
 let feedbackSort = 'new';
 let feedbackLoadedOnce = false;
+let studioSlugManuallyEdited = false;
+let studioCheckSeq = 0;
+let studioCheckTimer = null;
+let studioSlugState = { value: '', available: false, pending: false };
+let studioFormUnlocked = false;
+let currentElig = null;
 
 function resolveInitialTab(user) {
     const params = new URLSearchParams(window.location.search);
@@ -56,6 +64,12 @@ function activateTab(tabName, { updateHistory = true } = {}) {
         url.searchParams.set('tab', activeTab);
         url.hash = '';
         window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    }
+
+    if (activeTab === 'communities') {
+        const advEl = document.getElementById('settingsAdvancedDisclosure');
+        if (advEl) advEl.open = true;
+        void loadCommunityStudioState();
     }
 
     if (activeTab === 'feedback' && !feedbackLoadedOnce) {
@@ -113,6 +127,8 @@ function renderAccountAndPrivacy(user) {
     document.getElementById('settingsNotifForm')?.classList.toggle('d-none', !isAuthed);
     document.getElementById('privacyGuestPrompt')?.classList.toggle('d-none', isAuthed);
     document.getElementById('privacyAuthedContent')?.classList.toggle('d-none', !isAuthed);
+    document.getElementById('commStudioGuestPrompt')?.classList.toggle('d-none', isAuthed);
+    document.getElementById('commStudioAuthed')?.classList.toggle('d-none', !isAuthed);
     document.getElementById('feedbackGuestNameWrap')?.classList.toggle('d-none', isAuthed);
 
     if (!isAuthed) return;
@@ -255,15 +271,27 @@ async function refreshPushUi() {
     }
 }
 
-function updateStarUi(val) {
-    selectedRating = val;
+let hoveredRating = null;
+
+function renderStarVisuals() {
+    const activeCutoff = hoveredRating !== null ? hoveredRating : selectedRating;
     document.querySelectorAll('[data-fb-rating]').forEach((btn) => {
         const r = Number(btn.dataset.fbRating);
-        btn.classList.toggle('active', selectedRating !== null && r <= selectedRating);
+        const lit = activeCutoff !== null && r <= activeCutoff;
+        btn.classList.toggle('active', hoveredRating === null && selectedRating !== null && r <= selectedRating);
+        btn.classList.toggle('is-hover-active', hoveredRating !== null && lit);
+        btn.classList.toggle('is-hover-dim', hoveredRating !== null && !lit);
     });
     const labelEl = document.getElementById('feedbackRatingLabel');
+    if (labelEl) {
+        labelEl.textContent = activeCutoff ? `${activeCutoff} / 5` : 'Seçilmedi';
+    }
+}
+
+function updateStarUi(val) {
+    selectedRating = val;
+    renderStarVisuals();
     const clearBtn = document.getElementById('clearFeedbackRatingBtn');
-    if (labelEl) labelEl.textContent = selectedRating ? `${selectedRating} / 5` : 'Seçilmedi';
     clearBtn?.classList.toggle('d-none', selectedRating === null);
 }
 
@@ -361,19 +389,27 @@ function prefillPageUrlFromReferrer() {
 }
 
 (async () => {
-    const user = await initAuth({ requireAuth: false });
+    const cachedUser = getCurrentUser();
     renderNavbar();
     syncAppearanceCards();
-    renderAccountAndPrivacy(user);
+    renderAccountAndPrivacy(cachedUser);
     prefillPageUrlFromReferrer();
+    const initialTab = resolveInitialTab(cachedUser);
+    activateTab(initialTab, { updateHistory: false });
+
+    const user = await initAuth({ requireAuth: false });
+    renderNavbar();
+    renderAccountAndPrivacy(user);
 
     if (user) {
         void loadNotifPrefs();
         void refreshPushUi();
+        if (!cachedUser || cachedUser.id !== user.id) {
+            activateTab(resolveInitialTab(user), { updateHistory: false });
+        }
+    } else if (cachedUser) {
+        activateTab(resolveInitialTab(null), { updateHistory: false });
     }
-
-    const initialTab = resolveInitialTab(user);
-    activateTab(initialTab, { updateHistory: false });
 })();
 
 document.querySelectorAll('[data-settings-tab]').forEach((btn) => {
@@ -624,10 +660,32 @@ document.querySelectorAll('[data-fb-category]').forEach((btn) => {
     });
 });
 
+const starsGroup = document.getElementById('feedbackStarsGroup');
 document.querySelectorAll('[data-fb-rating]').forEach((btn) => {
+    const val = Number(btn.dataset.fbRating);
     btn.addEventListener('click', () => {
-        updateStarUi(Number(btn.dataset.fbRating));
+        updateStarUi(val);
     });
+    btn.addEventListener('mouseenter', () => {
+        hoveredRating = val;
+        renderStarVisuals();
+    });
+    btn.addEventListener('focus', () => {
+        hoveredRating = val;
+        renderStarVisuals();
+    });
+});
+
+starsGroup?.addEventListener('mouseleave', () => {
+    hoveredRating = null;
+    renderStarVisuals();
+});
+
+starsGroup?.addEventListener('focusout', (e) => {
+    if (!starsGroup.contains(e.relatedTarget)) {
+        hoveredRating = null;
+        renderStarVisuals();
+    }
 });
 
 document.getElementById('clearFeedbackRatingBtn')?.addEventListener('click', () => {
@@ -726,5 +784,273 @@ document.getElementById('feedbackListContainer')?.addEventListener('click', asyn
         } catch (err) {
             showToast(err.message || 'Geri bildirim silinemedi.', 'danger');
         }
+    }
+});
+
+// Hidden Community Studio (Advanced)
+function updateStudioPreview() {
+    const name = (document.getElementById('studioCommName')?.value || '').trim() || 'ornek_topluluk';
+    const title = (document.getElementById('studioCommDisplayName')?.value || '').trim() || 'Örnek Topluluk';
+    const desc = (document.getElementById('studioCommDescription')?.value || '').trim() || 'Topluluk açıklaması burada görünür.';
+    const color = document.getElementById('studioCommColor')?.value || '#4a76a8';
+
+    const avatarEl = document.getElementById('studioCommPreviewAvatar');
+    const slugEl = document.getElementById('studioCommPreviewSlug');
+    const titleEl = document.getElementById('studioCommPreviewTitle');
+    const descEl = document.getElementById('studioCommPreviewDesc');
+
+    if (avatarEl) {
+        avatarEl.style.backgroundColor = color;
+        avatarEl.textContent = name.charAt(0).toUpperCase();
+    }
+    if (slugEl) slugEl.textContent = `n/${name}`;
+    if (titleEl) titleEl.textContent = title;
+    if (descEl) descEl.textContent = desc;
+}
+
+function syncStudioSubmitBtn() {
+    const btn = document.getElementById('studioCommSubmitBtn');
+    if (!btn) return;
+    const raw = (document.getElementById('studioCommName')?.value || '').trim();
+    const ok = Boolean(currentElig?.eligible) && /^[a-z0-9_]{3,24}$/.test(raw) && !studioSlugState.pending && studioSlugState.available;
+    btn.disabled = !ok;
+}
+
+function setStudioSlugStatus(html, toneClass) {
+    const el = document.getElementById('studioCommSlugStatus');
+    if (!el) return;
+    el.className = `small mt-1 ${toneClass}`;
+    el.innerHTML = html;
+}
+
+async function runStudioSlugCheck(name) {
+    const seq = ++studioCheckSeq;
+    const clean = name.trim().toLowerCase();
+
+    if (clean.length < 3) {
+        studioSlugState = { value: clean, available: false, pending: false };
+        setStudioSlugStatus('En az 3 karakter olmalıdır.', 'text-muted');
+        syncStudioSubmitBtn();
+        return;
+    }
+    if (!/^[a-z0-9_]{3,24}$/.test(clean)) {
+        studioSlugState = { value: clean, available: false, pending: false };
+        setStudioSlugStatus('<i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>Yalnızca küçük harf, rakam ve alt çizgi (_).', 'comm-slug-err');
+        syncStudioSubmitBtn();
+        return;
+    }
+
+    studioSlugState = { value: clean, available: false, pending: true };
+    setStudioSlugStatus('<i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>Kontrol ediliyor...', 'text-muted');
+    syncStudioSubmitBtn();
+
+    try {
+        const res = await apiFetch(`/communities/available?name=${encodeURIComponent(clean)}`, { auth: false });
+        if (seq !== studioCheckSeq) return;
+        studioSlugState = { value: clean, available: Boolean(res.available), pending: false };
+        if (res.available) {
+            setStudioSlugStatus('<i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i>Bu topluluk kısa adı müsait!', 'comm-slug-ok');
+        } else {
+            setStudioSlugStatus(`<i class="bi bi-x-circle-fill me-1" aria-hidden="true"></i>${escapeHtml(res.reason || 'Kullanılamaz.')}`, 'comm-slug-err');
+        }
+    } catch {
+        if (seq !== studioCheckSeq) return;
+        studioSlugState = { value: clean, available: true, pending: false };
+        setStudioSlugStatus('Yalnızca küçük harf, rakam ve alt çizgi (_).', 'text-muted');
+    }
+    syncStudioSubmitBtn();
+}
+
+function scheduleStudioSlugCheck(val) {
+    clearTimeout(studioCheckTimer);
+    studioCheckTimer = setTimeout(() => {
+        void runStudioSlugCheck(val);
+    }, 220);
+}
+
+function syncStudioGateUi() {
+    const overallBadge = document.getElementById('commEligOverallBadge');
+    const karmaBadge = document.getElementById('commEligKarmaBadge');
+    const karmaBar = document.getElementById('commEligKarmaBar');
+    const karmaText = document.getElementById('commEligKarmaText');
+    const ageBadge = document.getElementById('commEligAgeBadge');
+    const ageBar = document.getElementById('commEligAgeBar');
+    const ageText = document.getElementById('commEligAgeText');
+    const lockedNotice = document.getElementById('commIneligibleNotice');
+    const lockedReason = document.getElementById('commIneligibleReason');
+    const unlockGate = document.getElementById('commUnlockGate');
+    const formWrap = document.getElementById('commStudioFormWrap');
+
+    if (!currentElig) return;
+
+    const { karma, minKarma, karmaOk, karmaRemaining, accountAgeDays, minAccountAgeDays, ageOk, daysRemaining, eligible } = currentElig;
+    const karmaPct = minKarma <= 0 ? 100 : Math.min(100, Math.round((karma / minKarma) * 100));
+    const agePct = minAccountAgeDays <= 0 ? 100 : Math.min(100, Math.round((accountAgeDays / minAccountAgeDays) * 100));
+
+    if (karmaBadge) {
+        karmaBadge.textContent = `${karma} / ${minKarma}`;
+        karmaBadge.className = `comm-elig-badge ${karmaOk ? 'comm-elig-badge--ok' : 'comm-elig-badge--locked'}`;
+    }
+    if (karmaBar) karmaBar.style.width = `${karmaPct}%`;
+    if (karmaText) {
+        karmaText.textContent = karmaOk
+            ? 'Karma gereksinimi karşılandı.'
+            : `${karmaRemaining} karma daha kazanmalısın.`;
+    }
+
+    if (ageBadge) {
+        ageBadge.textContent = `${accountAgeDays} / ${minAccountAgeDays} gün`;
+        ageBadge.className = `comm-elig-badge ${ageOk ? 'comm-elig-badge--ok' : 'comm-elig-badge--locked'}`;
+    }
+    if (ageBar) ageBar.style.width = `${agePct}%`;
+    if (ageText) {
+        ageText.textContent = ageOk
+            ? 'Hesap yaşı gereksinimi karşılandı.'
+            : `${daysRemaining} gün daha beklemelisin.`;
+    }
+
+    if (overallBadge) {
+        overallBadge.textContent = eligible ? 'Koşullar Sağlandı' : 'Kilitli';
+        overallBadge.className = `badge rounded-pill ${eligible ? 'badge-pinned' : 'badge-locked'}`;
+    }
+
+    if (!eligible) {
+        studioFormUnlocked = false;
+        const missing = [];
+        if (!karmaOk) missing.push(`${karmaRemaining} karma`);
+        if (!ageOk) missing.push(`${daysRemaining} gün hesap yaşı`);
+        if (lockedReason) {
+            lockedReason.textContent = `Yeni topluluk kurma formunu açabilmek için ${missing.join(' ve ')} daha gerekiyor.`;
+        }
+        lockedNotice?.classList.remove('d-none');
+        unlockGate?.classList.add('d-none');
+        formWrap?.classList.add('d-none');
+    } else {
+        lockedNotice?.classList.add('d-none');
+        unlockGate?.classList.toggle('d-none', studioFormUnlocked);
+        formWrap?.classList.toggle('d-none', !studioFormUnlocked);
+    }
+    syncStudioSubmitBtn();
+}
+
+function renderManagedCommunities(list) {
+    const section = document.getElementById('commManagedSection');
+    const host = document.getElementById('commManagedList');
+    if (!section || !host) return;
+
+    const managed = (Array.isArray(list) ? list : []).filter((c) => c.role === 'admin' || c.role === 'moderator');
+    if (!managed.length) {
+        section.classList.add('d-none');
+        host.innerHTML = '';
+        return;
+    }
+
+    section.classList.remove('d-none');
+    host.innerHTML = managed.map((c) => `
+        <a href="${communityUrl(c.name)}" class="comm-managed-row">
+            <span class="community-avatar flex-shrink-0" style="width:32px;height:32px;font-size:0.85rem;background-color:${escapeHtml(c.banner_color || '#4a76a8')};">${escapeHtml(c.name.charAt(0).toUpperCase())}</span>
+            <span class="min-w-0 flex-grow-1">
+                <span class="d-block fw-semibold small text-truncate">n/${escapeHtml(c.name)} &middot; ${escapeHtml(c.display_name)}</span>
+            </span>
+            <span class="badge rounded-pill ${c.role === 'admin' ? 'badge-oc' : 'badge-mod'}">${c.role === 'admin' ? 'Kurucu' : 'Mod'}</span>
+        </a>
+    `).join('');
+}
+
+async function loadCommunityStudioState() {
+    const user = getCurrentUser();
+    if (!user) return;
+    try {
+        const [elig, myComms] = await Promise.all([
+            apiFetch('/communities/eligibility'),
+            apiFetch('/communities/my/list')
+        ]);
+        currentElig = elig;
+        syncStudioGateUi();
+        renderManagedCommunities(myComms);
+    } catch (err) {
+        showToast(err.message || 'Topluluk alanı yüklenemedi.', 'danger');
+    }
+}
+
+document.getElementById('commGuidelinesAgree')?.addEventListener('change', (e) => {
+    const btn = document.getElementById('unlockCommFormBtn');
+    if (btn) btn.disabled = !e.target.checked;
+});
+
+document.getElementById('unlockCommFormBtn')?.addEventListener('click', () => {
+    if (!currentElig?.eligible) return;
+    studioFormUnlocked = true;
+    syncStudioGateUi();
+    updateStudioPreview();
+    document.getElementById('studioCommDisplayName')?.focus();
+});
+
+document.getElementById('closeCommStudioFormBtn')?.addEventListener('click', () => {
+    studioFormUnlocked = false;
+    const agree = document.getElementById('commGuidelinesAgree');
+    const unlockBtn = document.getElementById('unlockCommFormBtn');
+    if (agree) agree.checked = false;
+    if (unlockBtn) unlockBtn.disabled = true;
+    syncStudioGateUi();
+});
+
+document.getElementById('studioCommDisplayName')?.addEventListener('input', (e) => {
+    const slugEl = document.getElementById('studioCommName');
+    if (!studioSlugManuallyEdited && slugEl) {
+        slugEl.value = slugifyCommunityName(e.target.value);
+        scheduleStudioSlugCheck(slugEl.value);
+    }
+    updateStudioPreview();
+});
+
+document.getElementById('studioCommName')?.addEventListener('input', (e) => {
+    studioSlugManuallyEdited = true;
+    e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    updateStudioPreview();
+    scheduleStudioSlugCheck(e.target.value);
+});
+
+document.getElementById('studioCommDescription')?.addEventListener('input', updateStudioPreview);
+
+document.getElementById('studioCommColor')?.addEventListener('input', (e) => {
+    const hex = String(e.target.value || '').toLowerCase();
+    document.querySelectorAll('[data-studio-swatch]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.studioSwatch.toLowerCase() === hex);
+    });
+    updateStudioPreview();
+});
+
+document.getElementById('studioCommSwatches')?.addEventListener('click', (e) => {
+    const swatch = e.target.closest('[data-studio-swatch]');
+    if (!swatch) return;
+    const hex = swatch.dataset.studioSwatch;
+    const colorInput = document.getElementById('studioCommColor');
+    if (colorInput) colorInput.value = hex;
+    document.querySelectorAll('[data-studio-swatch]').forEach((b) => {
+        b.classList.toggle('active', b === swatch);
+    });
+    updateStudioPreview();
+});
+
+document.getElementById('studioCreateCommunityForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('studioCommSubmitBtn');
+    const displayName = document.getElementById('studioCommDisplayName').value.trim();
+    const name = document.getElementById('studioCommName').value.trim().toLowerCase();
+    const description = document.getElementById('studioCommDescription').value.trim();
+    const banner_color = document.getElementById('studioCommColor').value;
+
+    if (btn) btn.disabled = true;
+    try {
+        const created = await apiFetch('/communities', {
+            method: 'POST',
+            body: { name, display_name: displayName, description, banner_color }
+        });
+        showToast(`n/${created.name} topluluğu oluşturuldu!`, 'success');
+        window.location.href = communityUrl(created.name);
+    } catch (err) {
+        showToast(err.message || 'Topluluk oluşturulamadı.', 'danger');
+        syncStudioSubmitBtn();
     }
 });

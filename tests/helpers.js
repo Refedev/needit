@@ -1,6 +1,8 @@
 process.env.NODE_ENV = 'test';
 process.env.DEV_IN_MEMORY_DB = 'true';
 process.env.JWT_SECRET = 'test_secret_key_for_needit_automated_tests_32chars';
+if (process.env.COMMUNITY_MIN_KARMA === undefined) process.env.COMMUNITY_MIN_KARMA = '0';
+if (process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS === undefined) process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS = '0';
 
 const request = require('supertest');
 const { app, startServer, server } = require('../server');

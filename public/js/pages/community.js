@@ -472,7 +472,9 @@ function bindModEvents() {
 }
 
 (async () => {
-    await initAuth();
+    renderNavbar();
+    const authPromise = initAuth();
+    await authPromise;
     renderNavbar();
     initRealtime();
 

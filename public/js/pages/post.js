@@ -24,10 +24,15 @@ import { recordRecentPost } from '../recent.js';
 const postId = parsePostIdFromLocation();
 if (!postId) window.location.href = '/';
 
+const MAX_INITIAL_DEPTH = 5;
+
 let currentPost = null;
 let awardCatalog = { awards: [], exclusiveAwards: [] };
 let commentSort = 'best';
 let pendingLiveComments = 0;
+let latestFlatComments = [];
+let latestCommentMap = new Map();
+const expandedBranchIds = new Set();
 
 function buildCommentTree(flatComments) {
     const map = new Map();
@@ -45,7 +50,35 @@ function buildCommentTree(flatComments) {
         }
     });
 
+    latestCommentMap = map;
     return roots;
+}
+
+function expandAncestorsOf(commentId, flatComments) {
+    const targetId = Number(commentId);
+    if (!targetId || !Array.isArray(flatComments) || !flatComments.length) return;
+    const parentLookup = new Map();
+    flatComments.forEach((c) => parentLookup.set(Number(c.id), c.parent_id ? Number(c.parent_id) : null));
+    const visited = new Set();
+    let cur = targetId;
+    while (cur && parentLookup.has(cur) && !visited.has(cur)) {
+        visited.add(cur);
+        expandedBranchIds.add(cur);
+        cur = parentLookup.get(cur);
+    }
+}
+
+function renderCommentsSkeleton() {
+    const row = (nested = false) => `
+        <div class="comment-skeleton-row ${nested ? 'comment-skeleton-row--nested' : ''}" aria-hidden="true">
+            <div class="skeleton-circle" style="width:28px;height:28px;"></div>
+            <div class="flex-grow-1 min-w-0">
+                <div class="skeleton-line w-25 mb-2" style="height:10px;"></div>
+                <div class="skeleton-line w-75 mb-2"></div>
+                <div class="skeleton-line w-50" style="height:10px;"></div>
+            </div>
+        </div>`;
+    return `${row(false)}${row(true)}${row(false)}`;
 }
 
 function countDescendants(node) {
@@ -54,13 +87,13 @@ function countDescendants(node) {
 }
 
 function renderCommentNode(c, depth = 0) {
-    if (depth >= 4 && !c._expanded) {
+    if (depth >= MAX_INITIAL_DEPTH && !expandedBranchIds.has(c.id)) {
         const count = 1 + countDescendants(c);
-        const rawJson = escapeHtml(JSON.stringify(c));
         return `
-        <div class="ms-3 ms-md-4 ps-3 comment-thread-line mb-2">
-            <button type="button" class="btn btn-sm btn-soft rounded-pill px-3 py-1 small" data-comment-action="expand-branch" data-branch-depth="${depth}" data-branch-node="${rawJson}">
-                <i class="bi bi-arrows-expand me-1"></i>Devamını gör (${count} yanıt daha) →
+        <div class="comment-thread-node is-reply is-branch-stub" data-branch-stub-id="${c.id}">
+            <button type="button" class="comment-expand-branch-btn" data-comment-action="expand-branch" data-branch-id="${c.id}" data-branch-depth="${depth}">
+                <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                <span>Devamını gör (${count} yanıt daha)</span>
             </button>
         </div>`;
     }
@@ -70,9 +103,10 @@ function renderCommentNode(c, depth = 0) {
     const isBlocked = Boolean(c.is_blocked_author);
     const isOwner = !isDeleted && !isBlocked && me && me.username === c.username;
     const canDelete = !isDeleted && (isOwner || (currentPost && currentPost.is_moderator));
+    const canReply = !isDeleted && !isBlocked && !currentPost?.is_locked && !currentPost?.is_removed;
     const avatar = !isDeleted && !isBlocked ? safeUrl(c.avatar_url) : '';
     const initial = escapeHtml((c.username || '?').charAt(0).toUpperCase());
-    const edited = c.is_edited ? '<span class="text-muted small fst-italic ms-1">(Düzenlendi)</span>' : '';
+    const edited = c.is_edited ? '<span class="comment-edited-tag">(Düzenlendi)</span>' : '';
     const upActive = c.user_vote === 1 ? 'active' : '';
     const downActive = c.user_vote === -1 ? 'active' : '';
     const voteStateClass = c.user_vote === 1 ? 'is-upvoted' : (c.user_vote === -1 ? 'is-downvoted' : '');
@@ -88,103 +122,160 @@ function renderCommentNode(c, depth = 0) {
     const opBadgeHtml = isOpAuthor ? '<span class="badge rounded-pill badge-op">OP</span>' : '';
     const modBadgeHtml = isModAuthor ? '<span class="badge rounded-pill badge-mod"><i class="bi bi-shield-fill me-1" aria-hidden="true"></i>MOD</span>' : '';
     const authorFlairHtml = !isDeleted && !isBlocked && c.author_flair
-        ? `<span class="badge rounded-pill bg-soft text-muted border fw-medium" style="font-size:0.68rem;">${escapeHtml(c.author_flair)}</span>`
+        ? `<span class="badge rounded-pill bg-soft text-muted border fw-medium comment-flair-badge">${escapeHtml(c.author_flair)}</span>`
         : '';
 
     const childrenHtml = c.replies && c.replies.length
-        ? `<div class="comment-children mt-2">${c.replies.map((r) => renderCommentNode(r, depth + 1)).join('')}</div>`
+        ? `<div class="comment-children">${c.replies.map((r) => renderCommentNode(r, depth + 1)).join('')}</div>`
         : '';
 
     const deletedNotice = isDeleted
         ? (c.deleted_by === 'moderator' ? '[moderatör tarafından kaldırıldı]' : '[silindi]')
         : '[engellenen kullanıcı yorumu]';
 
-    return `
-    <div class="comment-thread-node ${depth > 0 ? 'ms-3 ms-md-4 ps-3 comment-thread-line' : ''}" id="comment-${c.id}" data-comment-id="${c.id}">
-        <div class="comment-item ${isDeleted || isBlocked ? 'comment-deleted' : ''}">
-            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                <div class="d-flex align-items-center gap-2">
-                    ${isDeleted || isBlocked
-                        ? `<div class="post-avatar mb-0" style="width:26px;height:26px;font-size:0.75rem;opacity:0.5;">?</div><span class="text-muted small fw-semibold">${escapeHtml(c.username)}</span>`
-                        : `${avatar
-                            ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:26px;height:26px;" alt="">`
-                            : `<div class="post-avatar mb-0" style="width:26px;height:26px;font-size:0.75rem;">${initial}</div>`
-                          }
-                          <a href="${profileUrl(c.username)}" class="username small text-decoration-none">u/${escapeHtml(c.username)}</a>
-                          ${opBadgeHtml}
-                          ${modBadgeHtml}
-                          ${authorFlairHtml}`
-                    }
-                    <span class="text-muted small" title="${formatFullDate(c.created_at)}">${formatRelativeTime(c.created_at)} ${edited}</span>
-                </div>
-                <div class="d-flex align-items-center gap-1">
-                    <button type="button" class="btn btn-sm btn-link text-muted py-0 px-1 text-decoration-none" data-comment-action="toggle-collapse" data-reply-count="${replyTotal}" data-comment-id="${c.id}" title="Daralt / Genişlet">[−]</button>
-                    ${!isDeleted && !isBlocked ? `
-                    <div class="dropdown">
-                        <button type="button" class="btn btn-sm btn-link text-muted py-0 px-1" data-bs-toggle="dropdown"><i class="bi bi-three-dots"></i></button>
-                        <ul class="dropdown-menu dropdown-menu-end shadow">
-                            ${isOwner ? `<li><button type="button" class="dropdown-item" data-comment-action="edit" data-comment-id="${c.id}"><i class="bi bi-pencil me-2"></i>Düzenle</button></li>` : ''}
-                            ${canDelete ? `<li><button type="button" class="dropdown-item text-danger" data-comment-action="delete" data-comment-id="${c.id}"><i class="bi bi-trash me-2"></i>Sil</button></li>` : ''}
-                            <li><button type="button" class="dropdown-item" data-comment-action="report" data-comment-id="${c.id}"><i class="bi bi-flag me-2"></i>Şikayet Et</button></li>
-                        </ul>
-                    </div>` : ''}
-                </div>
-            </div>
+    const avatarHtml = isDeleted || isBlocked
+        ? `<div class="comment-avatar comment-avatar--muted" aria-hidden="true">?</div>`
+        : (avatar
+            ? `<a href="${profileUrl(c.username)}" class="comment-avatar-link" aria-label="u/${escapeHtml(c.username)}"><img src="${escapeHtml(avatar)}" class="comment-avatar-img" alt=""></a>`
+            : `<a href="${profileUrl(c.username)}" class="comment-avatar-link" aria-label="u/${escapeHtml(c.username)}"><div class="comment-avatar">${initial}</div></a>`);
 
-            <div class="comment-body-wrap">
-                ${isDeleted || isBlocked
-                    ? `<div class="text-muted fst-italic small mb-1">${deletedNotice}</div>`
-                    : `<div class="comment-text mb-2" data-raw-content="${escapeHtml(c.content)}">${renderCommentMarkdown(c.content)}</div>
-                       ${commentMediaHtml}
-                       <div class="d-flex align-items-center gap-2 mt-2">
-                           <div class="vote-controls vote-controls-sm ${voteStateClass}">
-                               <button type="button" class="vote-btn upvote py-0 px-2 fs-6 ${upActive}" data-comment-action="vote" data-vote="1" data-comment-id="${c.id}" aria-label="Yorumu Beğen">
-                                   <i class="bi bi-shift${upActive ? '-fill' : ''}"></i>
-                               </button>
-                               <span class="vote-score small" data-comment-score="${c.id}">${c.score}</span>
-                               <button type="button" class="vote-btn downvote py-0 px-2 fs-6 ${downActive}" data-comment-action="vote" data-vote="-1" data-comment-id="${c.id}" aria-label="Yorumu Beğenme">
-                                   <i class="bi bi-shift${downActive ? '-fill' : ''} vote-arrow-down"></i>
-                               </button>
-                           </div>
-                           ${!currentPost?.is_locked ? `
-                           <button type="button" class="action-pill action-pill-sm" data-comment-action="reply" data-comment-id="${c.id}">
-                               <i class="bi bi-reply"></i><span>Yanıtla</span>
-                           </button>` : ''}
-                           <button type="button" class="action-pill action-pill-sm" data-comment-action="permalink" data-comment-id="${c.id}" title="Yorum bağlantısını kopyala">
-                               <i class="bi bi-link-45deg" aria-hidden="true"></i><span>Bağlantı</span>
-                           </button>
-                       </div>
-                       <div class="reply-box mt-2 d-none" id="reply-box-${c.id}">
-                           <form class="reply-form d-flex gap-2" data-parent-id="${c.id}">
-                               <input type="text" class="form-control form-control-sm rounded-pill bg-soft" placeholder="Yanıtını yaz (Markdown, u/bahsetme destekli)..." maxlength="5000" required>
-                               <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Gönder</button>
-                               <button type="button" class="btn btn-sm btn-soft rounded-pill px-3" data-comment-action="cancel-reply" data-comment-id="${c.id}">İptal</button>
-                           </form>
-                       </div>`
-                }
+    const collapsedLabel = replyTotal > 0 ? `${replyTotal + 1} yorum gizlendi` : 'Yorum gizlendi';
+
+    return `
+    <div class="comment-thread-node ${depth > 0 ? 'is-reply' : 'is-root'}" id="comment-${c.id}" data-comment-id="${c.id}" data-depth="${depth}">
+        <div class="comment-thread-row">
+            <div class="comment-gutter">
+                <div class="comment-avatar-wrap">${avatarHtml}</div>
+                <button type="button" class="comment-rail-btn" data-comment-action="toggle-collapse" data-comment-id="${c.id}" data-reply-count="${replyTotal}" title="Yorum dalını daralt / genişlet" aria-label="Yorum dalını daralt / genişlet" aria-expanded="true">
+                    <span class="comment-rail-line" aria-hidden="true"></span>
+                </button>
+            </div>
+            <div class="comment-main">
+                <div class="comment-item ${isDeleted || isBlocked ? 'comment-deleted' : ''}">
+                    <div class="comment-header">
+                        <div class="comment-author-meta">
+                            <button type="button" class="comment-collapsed-expand-btn" data-comment-action="toggle-collapse" data-comment-id="${c.id}" aria-label="Yorumu genişlet">
+                                <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                            </button>
+                            ${isDeleted || isBlocked
+                                ? `<span class="text-muted small fw-semibold">${escapeHtml(c.username)}</span>`
+                                : `<a href="${profileUrl(c.username)}" class="username comment-author-link">u/${escapeHtml(c.username)}</a>
+                                   ${opBadgeHtml}
+                                   ${modBadgeHtml}
+                                   ${authorFlairHtml}`
+                            }
+                            <span class="comment-meta-dot" aria-hidden="true">&middot;</span>
+                            <span class="comment-time" title="${formatFullDate(c.created_at)}">${formatRelativeTime(c.created_at)} ${edited}</span>
+                            <button type="button" class="comment-collapsed-chip" data-comment-action="toggle-collapse" data-comment-id="${c.id}">${collapsedLabel}</button>
+                        </div>
+                        <div class="comment-header-actions">
+                            <button type="button" class="comment-meta-btn" data-comment-action="toggle-collapse" data-reply-count="${replyTotal}" data-comment-id="${c.id}" title="Daralt / Genişlet" aria-label="Daralt / Genişlet">
+                                <i class="bi bi-dash-lg" aria-hidden="true"></i>
+                            </button>
+                            ${!isDeleted && !isBlocked ? `
+                            <div class="dropdown">
+                                <button type="button" class="comment-meta-btn" data-bs-toggle="dropdown" aria-label="Yorum seçenekleri"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow">
+                                    ${isOwner ? `<li><button type="button" class="dropdown-item" data-comment-action="edit" data-comment-id="${c.id}"><i class="bi bi-pencil me-2" aria-hidden="true"></i>Düzenle</button></li>` : ''}
+                                    ${canDelete ? `<li><button type="button" class="dropdown-item text-danger" data-comment-action="delete" data-comment-id="${c.id}"><i class="bi bi-trash me-2" aria-hidden="true"></i>Sil</button></li>` : ''}
+                                    <li><button type="button" class="dropdown-item" data-comment-action="report" data-comment-id="${c.id}"><i class="bi bi-flag me-2" aria-hidden="true"></i>Şikayet Et</button></li>
+                                </ul>
+                            </div>` : ''}
+                        </div>
+                    </div>
+
+                    <div class="comment-body-wrap">
+                        ${isDeleted || isBlocked
+                            ? `<div class="text-muted fst-italic small py-1">${deletedNotice}</div>`
+                            : `<div class="comment-text" data-raw-content="${escapeHtml(c.content)}">${renderCommentMarkdown(c.content)}</div>
+                               ${commentMediaHtml}
+                               <div class="comment-actions-row">
+                                   <div class="vote-controls vote-controls-sm ${voteStateClass}">
+                                       <button type="button" class="vote-btn upvote py-0 px-2 fs-6 ${upActive}" data-comment-action="vote" data-vote="1" data-comment-id="${c.id}" aria-label="Yorumu Beğen">
+                                           <i class="bi bi-shift${upActive ? '-fill' : ''}" aria-hidden="true"></i>
+                                       </button>
+                                       <span class="vote-score small" data-comment-score="${c.id}">${c.score}</span>
+                                       <button type="button" class="vote-btn downvote py-0 px-2 fs-6 ${downActive}" data-comment-action="vote" data-vote="-1" data-comment-id="${c.id}" aria-label="Yorumu Beğenme">
+                                           <i class="bi bi-shift${downActive ? '-fill' : ''} vote-arrow-down" aria-hidden="true"></i>
+                                       </button>
+                                   </div>
+                                   ${canReply ? `
+                                   <button type="button" class="comment-action-btn" data-comment-action="reply" data-comment-id="${c.id}">
+                                       <i class="bi bi-reply" aria-hidden="true"></i><span>Yanıtla</span>
+                                   </button>` : ''}
+                                   <button type="button" class="comment-action-btn" data-comment-action="permalink" data-comment-id="${c.id}" title="Yorum bağlantısını kopyala">
+                                       <i class="bi bi-link-45deg" aria-hidden="true"></i><span>Bağlantı</span>
+                                   </button>
+                                   ${replyTotal > 0 ? `
+                                   <button type="button" class="comment-action-btn comment-replies-toggle" data-comment-action="toggle-collapse" data-comment-id="${c.id}" title="Alt yanıtları daralt">
+                                       <i class="bi bi-diagram-2" aria-hidden="true"></i><span>${replyTotal} yanıt</span>
+                                   </button>` : ''}
+                               </div>
+                               ${canReply ? `
+                               <div class="reply-box d-none" id="reply-box-${c.id}">
+                                   <form class="reply-form" data-parent-id="${c.id}">
+                                       <div class="reply-form-header">
+                                           <span><i class="bi bi-reply-fill me-1" aria-hidden="true"></i><strong>u/${escapeHtml(c.username)}</strong> yorumuna yanıt ver</span>
+                                       </div>
+                                       <textarea class="form-control reply-textarea" rows="2" placeholder="Yanıtını yaz... (Markdown, u/kullanıcı destekli)" maxlength="5000"></textarea>
+                                       <div class="reply-media-preview d-none"></div>
+                                       <div class="reply-form-footer">
+                                           <div class="d-flex align-items-center gap-2">
+                                               <input type="file" class="d-none reply-media-input" accept="image/*">
+                                               <button type="button" class="action-pill action-pill-sm reply-media-pick-btn" data-comment-action="pick-reply-media" data-comment-id="${c.id}" title="Görsel ekle">
+                                                   <i class="bi bi-image" aria-hidden="true"></i><span class="d-none d-sm-inline">Görsel</span>
+                                               </button>
+                                               <span class="comment-shortcut-hint d-none d-md-inline">Ctrl + Enter</span>
+                                           </div>
+                                           <div class="d-flex align-items-center gap-2">
+                                               <button type="button" class="btn btn-sm btn-soft rounded-pill px-3" data-comment-action="cancel-reply" data-comment-id="${c.id}">İptal</button>
+                                               <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold reply-submit-btn">Yanıtla</button>
+                                           </div>
+                                       </div>
+                                   </form>
+                               </div>` : ''}`
+                        }
+                    </div>
+                </div>
+                ${childrenHtml}
             </div>
         </div>
-        ${childrenHtml}
     </div>`;
 }
 
-async function loadComments() {
+async function loadComments(options = {}) {
+    const { highlightId = null } = options;
     const list = document.getElementById('comments-list');
     if (!list) return;
     pendingLiveComments = 0;
     document.getElementById('liveCommentsBanner')?.classList.add('d-none');
     try {
         const flat = await apiFetch(`/comments/${postId}?sort=${commentSort}`);
-        if (!flat.length) {
+        latestFlatComments = Array.isArray(flat) ? flat : [];
+
+        const activeCount = latestFlatComments.filter((c) => !c.is_deleted).length;
+        const badgeEl = document.getElementById('commentsCountBadge');
+        if (badgeEl) badgeEl.textContent = String(activeCount);
+        if (currentPost) currentPost.comment_count = activeCount;
+
+        if (!latestFlatComments.length) {
+            latestCommentMap = new Map();
             list.innerHTML = '<div class="text-center text-muted py-4"><div class="empty-state-icon"><i class="bi bi-chat-square-text" aria-hidden="true"></i></div><p class="mb-0 small fw-medium">Henüz yorum yok. İlk yorumu sen yap!</p></div>';
             document.getElementById('nextThreadBtn')?.classList.add('d-none');
             return;
         }
-        const tree = buildCommentTree(flat);
+
+        const hashMatch = window.location.hash.match(/^#comment-(\d+)$/);
+        const targetId = highlightId || (hashMatch ? Number(hashMatch[1]) : null);
+        if (targetId) {
+            expandAncestorsOf(targetId, latestFlatComments);
+        }
+
+        const tree = buildCommentTree(latestFlatComments);
         list.innerHTML = tree.map((node) => renderCommentNode(node, 0)).join('');
         ensureNextThreadButton(tree.length >= 3);
         applyCommentSearchFilter();
-        highlightTargetComment();
+        highlightTargetComment(highlightId);
     } catch {
         list.innerHTML = '<div class="alert alert-danger">Yorumlar yüklenemedi.</div>';
     }
@@ -230,7 +321,8 @@ function applyCommentSearchFilter() {
     let visibleCount = 0;
     nodes.forEach((n) => n.classList.add('d-none'));
     nodes.forEach((n) => {
-        const text = (n.querySelector('.comment-item')?.textContent || '').toLowerCase();
+        const itemEl = n.querySelector(':scope > .comment-thread-row > .comment-main > .comment-item');
+        const text = (itemEl?.textContent || '').toLowerCase();
         if (text.includes(q)) {
             visibleCount += 1;
             let cur = n;
@@ -243,13 +335,17 @@ function applyCommentSearchFilter() {
     emptyEl?.classList.toggle('d-none', visibleCount > 0);
 }
 
-function highlightTargetComment() {
-    const m = window.location.hash.match(/^#comment-(\d+)$/);
-    if (!m) return;
-    const target = document.getElementById(`comment-${m[1]}`);
+function highlightTargetComment(explicitId = null) {
+    let targetId = explicitId ? Number(explicitId) : null;
+    if (!targetId) {
+        const m = window.location.hash.match(/^#comment-(\d+)$/);
+        if (m) targetId = Number(m[1]);
+    }
+    if (!targetId) return;
+    const target = document.getElementById(`comment-${targetId}`);
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const item = target.querySelector('.comment-item') || target;
+    const item = target.querySelector(':scope > .comment-thread-row > .comment-main > .comment-item') || target;
     item.classList.add('comment-permalink-highlight');
     setTimeout(() => item.classList.remove('comment-permalink-highlight'), 2600);
 }
@@ -376,7 +472,7 @@ async function loadPost() {
             </div>
 
             <div class="px-3 pb-2">
-                <h3 class="fw-bold mb-1">${escapeHtml(post.title || 'Başlıksız Gönderi')}</h3>
+                <h1 class="h3 fw-bold mb-1">${escapeHtml(post.title || 'Başlıksız Gönderi')}</h1>
                 ${flagsHtml ? `<div class="d-flex flex-wrap gap-1 mt-1">${flagsHtml}</div>` : ''}
             </div>
             ${removedBanner}
@@ -412,11 +508,17 @@ async function loadPost() {
 
         <section id="comments" class="card rounded-4 mb-4">
             <div class="card-body p-3 p-md-4">
-                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                    <h5 class="fw-bold mb-0">Yorumlar (${post.comment_count || 0})</h5>
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <input type="search" id="commentSearchInput" class="form-control form-control-sm rounded-pill bg-soft" style="max-width: 210px;" placeholder="Yorumlarda ara...">
-                        <select id="commentSortSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft">
+                <div class="comments-header-bar mb-3">
+                    <h2 class="h5 fw-bold mb-0 d-flex align-items-center gap-2">
+                        <span>Yorumlar</span>
+                        <span id="commentsCountBadge" class="comments-count-pill">${post.comment_count || 0}</span>
+                    </h2>
+                    <div class="comments-header-controls">
+                        <div class="comments-search-wrap">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" id="commentSearchInput" class="form-control form-control-sm comments-search-input" placeholder="Yorumlarda ara..." aria-label="Yorumlarda ara">
+                        </div>
+                        <select id="commentSortSelect" class="form-select form-select-sm comments-sort-select" aria-label="Yorum sıralama">
                             <option value="best">En İyi</option>
                             <option value="new">En Yeni</option>
                             <option value="old">En Eski</option>
@@ -429,29 +531,34 @@ async function loadPost() {
 
                 ${!post.is_locked && !post.is_removed ? `
                 <form id="topCommentForm" class="mb-4">
-                    <div class="md-editor-wrap position-relative mb-2">
-                        <div class="md-toolbar">
-                            <div class="d-flex align-items-center gap-1">
+                    <div class="comment-composer-shell position-relative">
+                        <div class="comment-composer-toolbar">
+                            <div class="d-flex align-items-center gap-1 flex-wrap">
                                 <button type="button" class="md-toolbar-btn" data-md-fmt="bold" title="Kalın (**metin**)" aria-label="Kalın"><i class="bi bi-type-bold" aria-hidden="true"></i></button>
                                 <button type="button" class="md-toolbar-btn" data-md-fmt="italic" title="İtalik (*metin*)" aria-label="İtalik"><i class="bi bi-type-italic" aria-hidden="true"></i></button>
                                 <button type="button" class="md-toolbar-btn" data-md-fmt="code" title="Satır İçi Kod (\`kod\`)" aria-label="Kod"><i class="bi bi-code" aria-hidden="true"></i></button>
                                 <button type="button" class="md-toolbar-btn" data-md-fmt="quote" title="Alıntı (> metin)" aria-label="Alıntı"><i class="bi bi-quote" aria-hidden="true"></i></button>
                                 <button type="button" class="md-toolbar-btn" data-md-fmt="link" title="Bağlantı" aria-label="Bağlantı"><i class="bi bi-link-45deg" aria-hidden="true"></i></button>
                             </div>
-                            <div class="btn-group btn-group-sm" role="group" aria-label="Editör Modu">
-                                <button type="button" class="btn btn-soft py-0 px-2 active" data-comment-tab="write">Yaz</button>
-                                <button type="button" class="btn btn-soft py-0 px-2" data-comment-tab="preview">Önizle</button>
+                            <div class="comment-mode-tabs" role="tablist" aria-label="Editör Modu">
+                                <button type="button" class="comment-mode-tab active" role="tab" aria-selected="true" data-comment-tab="write">Yaz</button>
+                                <button type="button" class="comment-mode-tab" role="tab" aria-selected="false" data-comment-tab="preview">Önizle</button>
                             </div>
                         </div>
-                        <textarea id="comment-input" class="form-control bg-soft rounded-bottom md-editor-input" rows="3" placeholder="Düşüncelerini paylaş... (u/kullanıcı veya n/topluluk etiketleyebilirsin)" maxlength="5000"></textarea>
-                        <div id="commentPreviewBox" class="md-preview-box d-none"></div>
-                        <div id="mentionAcMenu" class="mention-ac-menu d-none" role="listbox"></div>
-                    </div>
-                    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                        <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <input type="file" id="commentMediaInput" class="form-control form-control-sm w-auto bg-soft" accept="image/*">
+                        <textarea id="comment-input" class="form-control comment-composer-textarea" rows="3" placeholder="Düşüncelerini paylaş... (u/kullanıcı veya n/topluluk etiketleyebilirsin)" maxlength="5000"></textarea>
+                        <div id="commentPreviewBox" class="comment-composer-preview d-none"></div>
+                        <div id="commentMediaPreview" class="comment-media-preview d-none"></div>
+                        <div class="comment-composer-footer">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <input type="file" id="commentMediaInput" class="d-none" accept="image/*">
+                                <button type="button" id="commentMediaPickBtn" class="action-pill action-pill-sm">
+                                    <i class="bi bi-image" aria-hidden="true"></i><span>Görsel Ekle</span>
+                                </button>
+                                <span class="comment-shortcut-hint d-none d-sm-inline">Ctrl + Enter ile gönder</span>
+                            </div>
+                            <button type="submit" id="topCommentSubmitBtn" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">Yorum Gönder</button>
                         </div>
-                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold ms-auto">Yorum Gönder</button>
+                        <div id="mentionAcMenu" class="mention-ac-menu d-none" role="listbox"></div>
                     </div>
                 </form>` : ''}
 
@@ -462,7 +569,7 @@ async function loadPost() {
 
                 <div id="commentSearchEmpty" class="text-center text-muted small py-3 d-none">Aramanızla eşleşen yorum bulunamadı.</div>
                 <div id="comments-list">
-                    <div class="text-center text-muted small py-3">Yorumlar yükleniyor...</div>
+                    ${renderCommentsSkeleton()}
                 </div>
             </div>
         </section>`;
@@ -689,8 +796,57 @@ function bindPostDetailHandlers() {
     const commentInputEl = document.getElementById('comment-input');
     const commentPreviewEl = document.getElementById('commentPreviewBox');
     const mentionAcEl = document.getElementById('mentionAcMenu');
+    const mediaInputEl = document.getElementById('commentMediaInput');
+    const mediaPickBtnEl = document.getElementById('commentMediaPickBtn');
+    const mediaPreviewEl = document.getElementById('commentMediaPreview');
     const commentDraftKey = `needit_comment_draft_${postId}`;
     let commentDraftTimer = null;
+    let topMediaObjectUrl = null;
+
+    const clearTopCommentMedia = () => {
+        if (topMediaObjectUrl) {
+            URL.revokeObjectURL(topMediaObjectUrl);
+            topMediaObjectUrl = null;
+        }
+        if (mediaInputEl) mediaInputEl.value = '';
+        if (mediaPreviewEl) {
+            mediaPreviewEl.innerHTML = '';
+            mediaPreviewEl.classList.add('d-none');
+        }
+        if (mediaPickBtnEl) {
+            mediaPickBtnEl.innerHTML = '<i class="bi bi-image" aria-hidden="true"></i><span>Görsel Ekle</span>';
+        }
+    };
+
+    mediaPickBtnEl?.addEventListener('click', () => {
+        if (!requireAuthOrRedirect()) return;
+        mediaInputEl?.click();
+    });
+
+    mediaInputEl?.addEventListener('change', () => {
+        const file = mediaInputEl.files?.[0];
+        if (!file) {
+            clearTopCommentMedia();
+            return;
+        }
+        if (topMediaObjectUrl) URL.revokeObjectURL(topMediaObjectUrl);
+        topMediaObjectUrl = URL.createObjectURL(file);
+        if (mediaPreviewEl) {
+            mediaPreviewEl.innerHTML = `
+                <div class="comment-media-chip">
+                    <img src="${escapeHtml(topMediaObjectUrl)}" alt="" class="comment-media-thumb">
+                    <span class="comment-media-name">${escapeHtml(file.name)}</span>
+                    <button type="button" id="clearCommentMediaBtn" class="comment-media-remove" aria-label="Görseli kaldır">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                </div>`;
+            mediaPreviewEl.classList.remove('d-none');
+            mediaPreviewEl.querySelector('#clearCommentMediaBtn')?.addEventListener('click', clearTopCommentMedia);
+        }
+        if (mediaPickBtnEl) {
+            mediaPickBtnEl.innerHTML = '<i class="bi bi-image" aria-hidden="true"></i><span>Görseli Değiştir</span>';
+        }
+    });
 
     if (commentInputEl) {
         try {
@@ -744,6 +900,12 @@ function bindPostDetailHandlers() {
         commentInputEl.setSelectionRange(start, start + replacement.length);
     };
 
+    topCommentForm?.addEventListener('mousedown', (e) => {
+        if (e.target.closest('[data-md-fmt]')) {
+            e.preventDefault();
+        }
+    });
+
     topCommentForm?.addEventListener('click', (e) => {
         const fmtBtn = e.target.closest('[data-md-fmt]');
         if (fmtBtn) {
@@ -754,7 +916,9 @@ function bindPostDetailHandlers() {
         if (tabBtn && commentInputEl && commentPreviewEl) {
             const isPreview = tabBtn.dataset.commentTab === 'preview';
             topCommentForm.querySelectorAll('[data-comment-tab]').forEach((b) => {
-                b.classList.toggle('active', b === tabBtn);
+                const active = b === tabBtn;
+                b.classList.toggle('active', active);
+                b.setAttribute('aria-selected', active ? 'true' : 'false');
             });
             commentInputEl.classList.toggle('d-none', isPreview);
             commentPreviewEl.classList.toggle('d-none', !isPreview);
@@ -764,6 +928,8 @@ function bindPostDetailHandlers() {
                     ? renderCommentMarkdown(raw)
                     : '<span class="text-muted small">Önizlenecek metin yok.</span>';
                 mentionAcEl?.classList.add('d-none');
+            } else {
+                commentInputEl.focus();
             }
         }
     });
@@ -865,10 +1031,12 @@ function bindPostDetailHandlers() {
     topCommentForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!requireAuthOrRedirect()) return;
+        const submitBtn = document.getElementById('topCommentSubmitBtn');
+        if (submitBtn?.disabled) return;
         const input = document.getElementById('comment-input');
         const fileInput = document.getElementById('commentMediaInput');
         const content = input.value.trim();
-        const file = fileInput?.files[0];
+        const file = fileInput?.files?.[0];
 
         if (!content && !file) {
             showToast('Yorum yazın veya bir görsel seçin.', 'warning');
@@ -879,8 +1047,14 @@ function bindPostDetailHandlers() {
         formData.append('content', content);
         if (file) formData.append('media', file);
 
+        const prevLabel = submitBtn?.textContent || 'Yorum Gönder';
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Gönderiliyor...';
+        }
+
         try {
-            await apiFetch(`/comments/${postId}`, { method: 'POST', body: formData });
+            const created = await apiFetch(`/comments/${postId}`, { method: 'POST', body: formData });
             input.value = '';
             try {
                 localStorage.removeItem(commentDraftKey);
@@ -892,11 +1066,16 @@ function bindPostDetailHandlers() {
                 topCommentForm.querySelector('[data-comment-tab="write"]')?.click();
             }
             hideMentionMenu();
-            if (fileInput) fileInput.value = '';
-            loadComments();
+            clearTopCommentMedia();
+            await loadComments({ highlightId: created?.id || null });
             showToast('Yorumunuz eklendi.', 'success');
         } catch (err) {
             showToast(err.message || 'Yorum gönderilemedi.', 'danger');
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = prevLabel;
+            }
         }
     });
 
@@ -908,6 +1087,62 @@ function bindPostDetailHandlers() {
                 e.preventDefault();
                 form.requestSubmit();
             }
+            return;
+        }
+        if (e.key === 'Escape') {
+            const replyBox = e.target.closest('.reply-box');
+            if (replyBox) {
+                replyBox.classList.add('d-none');
+                return;
+            }
+            if (e.target.closest('.edit-comment-form')) {
+                loadComments();
+            }
+        }
+    });
+
+    const clearReplyMedia = (box) => {
+        if (!box) return;
+        const fileInput = box.querySelector('.reply-media-input');
+        const previewEl = box.querySelector('.reply-media-preview');
+        if (fileInput) fileInput.value = '';
+        if (previewEl) {
+            if (previewEl.dataset.objectUrl) {
+                URL.revokeObjectURL(previewEl.dataset.objectUrl);
+                delete previewEl.dataset.objectUrl;
+            }
+            previewEl.innerHTML = '';
+            previewEl.classList.add('d-none');
+        }
+    };
+
+    commentsList?.addEventListener('change', (e) => {
+        const fileInput = e.target.closest('.reply-media-input');
+        if (!fileInput) return;
+        const box = fileInput.closest('.reply-box');
+        const previewEl = box?.querySelector('.reply-media-preview');
+        const form = box?.querySelector('.reply-form');
+        const cid = Number(form?.dataset.parentId);
+        const file = fileInput.files?.[0];
+        if (!file) {
+            clearReplyMedia(box);
+            return;
+        }
+        if (previewEl) {
+            if (previewEl.dataset.objectUrl) {
+                URL.revokeObjectURL(previewEl.dataset.objectUrl);
+            }
+            const url = URL.createObjectURL(file);
+            previewEl.dataset.objectUrl = url;
+            previewEl.innerHTML = `
+                <div class="comment-media-chip">
+                    <img src="${escapeHtml(url)}" alt="" class="comment-media-thumb">
+                    <span class="comment-media-name">${escapeHtml(file.name)}</span>
+                    <button type="button" class="comment-media-remove" data-comment-action="clear-reply-media" data-comment-id="${cid}" aria-label="Görseli kaldır">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                </div>`;
+            previewEl.classList.remove('d-none');
         }
     });
 
@@ -927,38 +1162,62 @@ function bindPostDetailHandlers() {
         }
 
         if (action === 'expand-branch') {
-            try {
-                const node = JSON.parse(btn.dataset.branchNode);
-                const depth = Number(btn.dataset.branchDepth) || 4;
-                node._expanded = true;
-                btn.parentElement.outerHTML = renderCommentNode(node, depth);
-            } catch {
-                // ignore malformed branch
+            const branchId = Number(btn.dataset.branchId);
+            const depth = Number(btn.dataset.branchDepth) || MAX_INITIAL_DEPTH;
+            const node = latestCommentMap.get(branchId);
+            if (!node) return;
+            expandedBranchIds.add(branchId);
+            const stubEl = btn.closest('.comment-thread-node');
+            if (stubEl) {
+                stubEl.outerHTML = renderCommentNode(node, depth);
             }
             return;
         }
 
         if (action === 'toggle-collapse') {
             const node = btn.closest('.comment-thread-node');
-            const bodyWrap = node?.querySelector('.comment-body-wrap');
-            const children = node?.querySelector('.comment-children');
-            const collapsed = bodyWrap?.classList.toggle('d-none');
-            if (children) children.classList.toggle('d-none', collapsed);
-            const rCount = Number(btn.dataset.replyCount || 0);
-            btn.textContent = collapsed ? `[+] (${rCount + 1})` : '[−]';
+            if (!node) return;
+            const collapsed = node.classList.toggle('is-collapsed');
+            const railBtn = node.querySelector(':scope > .comment-thread-row > .comment-gutter > .comment-rail-btn');
+            if (railBtn) railBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            const toggleIcon = node.querySelector(':scope > .comment-thread-row > .comment-main > .comment-item > .comment-header .comment-meta-btn i');
+            if (toggleIcon) toggleIcon.className = collapsed ? 'bi bi-plus-lg' : 'bi bi-dash-lg';
             return;
         }
 
         if (action === 'reply') {
             if (!requireAuthOrRedirect()) return;
             const box = document.getElementById(`reply-box-${cid}`);
-            box?.classList.toggle('d-none');
-            box?.querySelector('input')?.focus();
+            if (!box) return;
+            const opening = box.classList.contains('d-none');
+            box.classList.toggle('d-none', !opening);
+            if (opening) {
+                const textarea = box.querySelector('textarea');
+                textarea?.focus();
+                box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
             return;
         }
 
         if (action === 'cancel-reply') {
-            document.getElementById(`reply-box-${cid}`)?.classList.add('d-none');
+            const box = document.getElementById(`reply-box-${cid}`);
+            if (!box) return;
+            const textarea = box.querySelector('textarea');
+            if (textarea) textarea.value = '';
+            clearReplyMedia(box);
+            box.classList.add('d-none');
+            return;
+        }
+
+        if (action === 'pick-reply-media') {
+            if (!requireAuthOrRedirect()) return;
+            const box = document.getElementById(`reply-box-${cid}`);
+            box?.querySelector('.reply-media-input')?.click();
+            return;
+        }
+
+        if (action === 'clear-reply-media') {
+            clearReplyMedia(document.getElementById(`reply-box-${cid}`));
             return;
         }
 
@@ -1019,7 +1278,7 @@ function bindPostDetailHandlers() {
             if (!confirmed) return;
             try {
                 await apiFetch(`/comments/${cid}`, { method: 'DELETE' });
-                loadComments();
+                await loadComments();
                 showToast('Yorum silindi.', 'success');
             } catch (err) {
                 showToast(err.message || 'Yorum silinemedi.', 'danger');
@@ -1029,14 +1288,22 @@ function bindPostDetailHandlers() {
 
         if (action === 'edit') {
             const node = btn.closest('.comment-item');
-            const textEl = node.querySelector('.comment-text');
+            const textEl = node?.querySelector('.comment-text');
+            if (!textEl) return;
             const currentText = textEl.dataset.rawContent || textEl.textContent;
             textEl.innerHTML = `
-                <form class="edit-comment-form d-flex gap-2 mt-1" data-edit-id="${cid}">
-                    <input type="text" class="form-control form-control-sm bg-soft" value="${escapeHtml(currentText)}" maxlength="5000" required>
-                    <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Kaydet</button>
-                    <button type="button" class="btn btn-sm btn-soft rounded-pill px-3" data-comment-action="cancel-edit">İptal</button>
+                <form class="edit-comment-form" data-edit-id="${cid}">
+                    <textarea class="form-control comment-edit-textarea mb-2" rows="3" maxlength="5000" required>${escapeHtml(currentText)}</textarea>
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-sm btn-soft rounded-pill px-3" data-comment-action="cancel-edit">İptal</button>
+                        <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold edit-submit-btn">Kaydet</button>
+                    </div>
                 </form>`;
+            const textarea = textEl.querySelector('textarea');
+            if (textarea) {
+                textarea.focus();
+                textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+            }
             return;
         }
 
@@ -1049,38 +1316,79 @@ function bindPostDetailHandlers() {
         if (e.target.classList.contains('reply-form')) {
             e.preventDefault();
             if (!requireAuthOrRedirect()) return;
-            const parentId = Number(e.target.dataset.parentId);
-            const input = e.target.querySelector('input');
-            const content = input.value.trim();
-            if (!content) return;
+            const form = e.target;
+            if (form.dataset.busy === '1') return;
+            const parentId = Number(form.dataset.parentId);
+            const textarea = form.querySelector('textarea');
+            const fileInput = form.querySelector('.reply-media-input');
+            const submitBtn = form.querySelector('.reply-submit-btn');
+            const content = textarea ? textarea.value.trim() : '';
+            const file = fileInput?.files?.[0];
+
+            if (!content && !file) {
+                showToast('Yanıt yazın veya bir görsel seçin.', 'warning');
+                textarea?.focus();
+                return;
+            }
+
+            form.dataset.busy = '1';
+            const prevLabel = submitBtn?.textContent || 'Yanıtla';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Gönderiliyor...';
+            }
 
             try {
-                await apiFetch(`/comments/${postId}`, {
-                    method: 'POST',
-                    body: { content, parentId }
-                });
-                loadComments();
+                let body;
+                if (file) {
+                    const formData = new FormData();
+                    formData.append('content', content);
+                    formData.append('parentId', String(parentId));
+                    formData.append('media', file);
+                    body = formData;
+                } else {
+                    body = { content, parentId };
+                }
+
+                const created = await apiFetch(`/comments/${postId}`, { method: 'POST', body });
+                clearReplyMedia(form.closest('.reply-box'));
+                await loadComments({ highlightId: created?.id || null });
+                showToast('Yanıtınız eklendi.', 'success');
             } catch (err) {
                 showToast(err.message || 'Yanıt gönderilemedi.', 'danger');
+            } finally {
+                delete form.dataset.busy;
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = prevLabel;
+                }
             }
             return;
         }
 
         if (e.target.classList.contains('edit-comment-form')) {
             e.preventDefault();
-            const cid = Number(e.target.dataset.editId);
-            const content = e.target.querySelector('input').value.trim();
-            if (!content) return;
+            const form = e.target;
+            const cid = Number(form.dataset.editId);
+            const textarea = form.querySelector('textarea');
+            const submitBtn = form.querySelector('.edit-submit-btn');
+            const content = textarea ? textarea.value.trim() : '';
+            if (!content || form.dataset.busy === '1') return;
 
+            form.dataset.busy = '1';
+            if (submitBtn) submitBtn.disabled = true;
             try {
                 await apiFetch(`/comments/${cid}`, {
                     method: 'PUT',
                     body: { content }
                 });
-                loadComments();
+                await loadComments({ highlightId: cid });
                 showToast('Yorum güncellendi.', 'success');
             } catch (err) {
                 showToast(err.message || 'Güncellenemedi.', 'danger');
+            } finally {
+                delete form.dataset.busy;
+                if (submitBtn) submitBtn.disabled = false;
             }
         }
     });
@@ -1175,6 +1483,7 @@ document.getElementById('awardModal')?.addEventListener('click', async (e) => {
 });
 
 (async () => {
+    renderNavbar();
     await initAuth();
     renderNavbar();
     initRealtime();

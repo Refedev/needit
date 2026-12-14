@@ -7,6 +7,7 @@ const { grantExclusiveAward } = require('../config/awards');
 const { uploadSingleAvatar, uploadBufferToCloudinary } = require('../config/cloudinary');
 const { logModAction } = require('../utils/modLog');
 const { getOnlineUserIds, getCommunityViewerCount } = require('../socket');
+const { getCommunityCreationPolicy } = require('../config/env');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -215,8 +216,40 @@ router.get('/my/list', authenticateToken, async (req, res, next) => {
 });
 
 const RESERVED_COMMUNITY_SLUGS = new Set([
-    'all', 'popular', 'subscribed', 'available', 'my', 'create', 'new', 'admin'
+    'all', 'popular', 'subscribed', 'available', 'eligibility', 'my', 'create', 'new', 'admin'
 ]);
+
+async function evaluateCommunityEligibility(queryable, userId) {
+    const userRes = await queryable.query(
+        'SELECT karma, created_at FROM users WHERE id = $1',
+        [userId]
+    );
+    const row = userRes.rows[0];
+    if (!row) {
+        throw new AppError(404, 'Kullanıcı bulunamadı.');
+    }
+
+    const { minKarma, minAccountAgeDays } = getCommunityCreationPolicy();
+    const karma = Number(row.karma) || 0;
+    const createdMs = row.created_at ? new Date(row.created_at).getTime() : Date.now();
+    const accountAgeDays = Number.isFinite(createdMs)
+        ? Math.max(0, Math.floor((Date.now() - createdMs) / 86400000))
+        : 0;
+
+    const karmaOk = karma >= minKarma;
+    const ageOk = accountAgeDays >= minAccountAgeDays;
+    return {
+        eligible: karmaOk && ageOk,
+        karma,
+        minKarma,
+        karmaOk,
+        karmaRemaining: Math.max(0, minKarma - karma),
+        accountAgeDays,
+        minAccountAgeDays,
+        ageOk,
+        daysRemaining: Math.max(0, minAccountAgeDays - accountAgeDays)
+    };
+}
 
 router.get('/available', async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -241,6 +274,16 @@ router.get('/available', async (req, res, next) => {
             return res.json({ available: false, reason: 'Bu topluluk adı zaten kullanılıyor.' });
         }
         return res.json({ available: true });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.get('/eligibility', authenticateToken, async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const result = await evaluateCommunityEligibility(pool, req.user.id);
+        res.json(result);
     } catch (err) {
         next(err);
     }
@@ -315,9 +358,26 @@ router.post('/', authenticateToken, validate({ body: createCommunitySchema }), a
     const { name, display_name, description, banner_color } = req.validated.body;
     const userId = req.user.id;
 
+    if (RESERVED_COMMUNITY_SLUGS.has(name)) {
+        return next(new AppError(400, 'Bu topluluk kısa adı sistem tarafından ayrılmış.'));
+    }
+
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        const eligibility = await evaluateCommunityEligibility(client, userId);
+        if (!eligibility.eligible) {
+            const reasons = [];
+            if (!eligibility.karmaOk) {
+                reasons.push(`en az ${eligibility.minKarma} karma (mevcut: ${eligibility.karma})`);
+            }
+            if (!eligibility.ageOk) {
+                reasons.push(`en az ${eligibility.minAccountAgeDays} günlük hesap yaşı (mevcut: ${eligibility.accountAgeDays} gün)`);
+            }
+            await client.query('ROLLBACK');
+            return next(new AppError(403, `Yeni topluluk kurmak için ${reasons.join(' ve ')} gereklidir.`));
+        }
+
         const created = await client.query(
             `INSERT INTO communities (name, display_name, description, banner_color, creator_id)
              VALUES ($1, $2, $3, $4, $5)

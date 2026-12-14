@@ -6,7 +6,6 @@ import { renderPostCard, attachPostListHandlers, renderSkeletonCards } from '../
 import { escapeHtml, safeUrl } from '../sanitize.js';
 import { communityUrl, profileUrl } from '../routes.js';
 import { showToast } from '../toast.js';
-import { openCreateCommunityModal, slugifyCommunityName } from '../createCommunityModal.js';
 
 const params = new URLSearchParams(window.location.search);
 let state = {
@@ -59,19 +58,10 @@ async function runSearch() {
             if (state.q) qs.set('q', state.q);
             const comms = await apiFetch(`/communities?${qs.toString()}`);
             if (!comms.length) {
-                const suggestedSlug = slugifyCommunityName(state.q);
-                const btnLabel = suggestedSlug
-                    ? `n/${escapeHtml(suggestedSlug)} topluluğunu oluştur`
-                    : 'Yeni Topluluk Oluştur';
                 container.innerHTML = `
                     <div class="card rounded-4 p-5 text-center text-muted">
                         <div class="empty-state-icon"><i class="bi bi-compass" aria-hidden="true"></i></div>
-                        <p class="mb-3 fw-medium">Topluluk bulunamadı.</p>
-                        <div>
-                            <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold" data-create-comm-from-search>
-                                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>${btnLabel}
-                            </button>
-                        </div>
+                        <p class="mb-0 fw-medium">Aramanızla eşleşen topluluk bulunamadı.</p>
                     </div>`;
                 return;
             }
@@ -129,6 +119,7 @@ async function runSearch() {
 }
 
 (async () => {
+    renderNavbar();
     await initAuth();
     renderNavbar();
     initRealtime();
@@ -150,14 +141,6 @@ async function runSearch() {
     attachPostListHandlers(resultsContainer);
 
     resultsContainer?.addEventListener('click', async (e) => {
-        if (e.target.closest('[data-create-comm-from-search]')) {
-            openCreateCommunityModal({
-                initialDisplayName: state.q.trim(),
-                initialName: slugifyCommunityName(state.q)
-            });
-            return;
-        }
-
         const joinBtn = e.target.closest('[data-join-comm]');
         if (joinBtn) {
             if (!requireAuthOrRedirect()) return;

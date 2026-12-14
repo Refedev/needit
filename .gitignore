@@ -6,3 +6,5 @@ public/uploads/
 *.log
 .DS_Store
 coverage/
+.agents/
+.gemini/

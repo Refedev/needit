@@ -516,6 +516,7 @@ function bindProfileHandlers() {
 }
 
 (async () => {
+    renderNavbar();
     await initAuth();
     renderNavbar();
     initRealtime();

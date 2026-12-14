@@ -56,6 +56,19 @@ const APP_BASE_URL = (process.env.APP_BASE_URL || '').trim().replace(/\/+$/, '')
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_CALLBACK_URL = (process.env.GOOGLE_CALLBACK_URL || '').trim();
+function parseNonNegativeInt(raw, fallback) {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+function getCommunityCreationPolicy() {
+    return {
+        minKarma: parseNonNegativeInt(process.env.COMMUNITY_MIN_KARMA, 50),
+        minAccountAgeDays: parseNonNegativeInt(process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS, 7)
+    };
+}
+
 const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY || '').trim();
 const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY || '').trim();
 const VAPID_SUBJECT = (process.env.VAPID_SUBJECT || 'mailto:noreply@needit.local').trim();
@@ -79,5 +92,6 @@ module.exports = {
     GOOGLE_CALLBACK_URL,
     VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY,
-    VAPID_SUBJECT
+    VAPID_SUBJECT,
+    getCommunityCreationPolicy
 };

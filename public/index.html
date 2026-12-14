@@ -22,24 +22,14 @@
 <header id="appNavbar"></header>
 
 <div class="container needit-shell mt-3 mt-md-4 pb-5">
-    <!-- Mobile Quick Bar: Feed Scope + Communities -->
+    <!-- Mobile Quick Bar: Communities -->
     <div class="d-lg-none mb-3 mobile-discovery-stack">
-        <div class="mobile-feed-scope-bar" role="tablist" aria-label="Akış Kapsamı">
-            <button type="button" class="mobile-scope-pill active" data-feed-filter="all">
-                <i class="bi bi-globe2" aria-hidden="true"></i><span>Tümü</span>
-            </button>
-            <button type="button" class="mobile-scope-pill" data-feed-filter="popular">
-                <i class="bi bi-fire" aria-hidden="true"></i><span>Popüler</span>
-            </button>
-            <button type="button" class="mobile-scope-pill" data-feed-filter="subscribed">
-                <i class="bi bi-house-heart" aria-hidden="true"></i><span>Ana Akışım</span>
-            </button>
-        </div>
         <div class="mobile-chip-rail">
-            <button type="button" id="mobileCreateCommunityBtn" class="mobile-comm-chip mobile-comm-chip--create">
-                <i class="bi bi-plus-lg" aria-hidden="true"></i><span>Topluluk</span>
-            </button>
-            <div id="mobileCommunityChips" class="d-flex gap-2 align-items-center"></div>
+            <div id="mobileCommunityChips" class="d-flex gap-2 align-items-center">
+                <div class="skeleton-line" style="width:88px;height:30px;border-radius:999px;"></div>
+                <div class="skeleton-line" style="width:104px;height:30px;border-radius:999px;"></div>
+                <div class="skeleton-line" style="width:92px;height:30px;border-radius:999px;"></div>
+            </div>
         </div>
     </div>
 
@@ -48,33 +38,16 @@
         <aside class="d-none d-lg-block">
             <div class="card rounded-4 mb-3 sticky-sidebar">
                 <div class="card-body p-2">
-                    <ul class="nav flex-column nav-pills custom-nav mb-2">
-                        <li class="nav-item">
-                            <a class="nav-link active rounded-3 mb-1" href="#" data-feed-filter="all"><i class="bi bi-globe2 me-2"></i>Tümü (n/all)</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1" href="#" data-feed-filter="popular"><i class="bi bi-fire me-2"></i>Popüler</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1" href="#" data-feed-filter="subscribed"><i class="bi bi-house-heart me-2"></i>Ana Akışım</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1" href="#" id="sidebarDmLink"><i class="bi bi-chat-dots me-2"></i>Mesajlar</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1" href="/settings"><i class="bi bi-gear me-2"></i>Ayarlar</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link rounded-3 mb-1 d-flex align-items-center justify-content-between" href="/settings?tab=feedback"><span><i class="bi bi-megaphone me-2"></i>Geri Bildirim</span><span class="badge rounded-pill bg-primary-subtle text-primary" style="font-size: 0.65rem;">Beta</span></a>
-                        </li>
-                    </ul>
-                    <hr class="my-2">
-                    <div class="d-flex justify-content-between align-items-center px-2 mb-2">
+                    <div class="d-flex justify-content-between align-items-center px-2 pt-1 mb-2">
                         <span class="small fw-bold text-muted text-uppercase">Topluluklar</span>
-                        <button type="button" id="openCreateCommunityBtn" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold">+ Oluştur</button>
                     </div>
                     <div id="sidebarCommunities" class="list-group list-group-flush">
-                        <div class="small text-muted p-2">Yükleniyor...</div>
+                        <div class="p-2 d-flex flex-column gap-2" aria-hidden="true">
+                            <div class="skeleton-line w-75"></div>
+                            <div class="skeleton-line w-50"></div>
+                            <div class="skeleton-line w-75"></div>
+                            <div class="skeleton-line w-50"></div>
+                        </div>
                     </div>
                     <div id="customFeedsSidebarSection" class="d-none">
                         <hr class="my-2">
@@ -111,7 +84,7 @@
             <!-- Composer Card (Logged in) -->
             <div id="composerCard" class="card rounded-4 mb-3 d-none">
                 <div class="card-body d-flex align-items-center gap-3 py-3">
-                    <img id="indexAvatarImg" src="" class="post-avatar mb-0 object-fit-cover d-none" style="width:42px;height:42px;" alt="">
+                    <img id="indexAvatarImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" class="post-avatar mb-0 object-fit-cover d-none" style="width:42px;height:42px;" alt="">
                     <div class="post-avatar mb-0" style="width:42px;height:42px;" id="indexAvatar">?</div>
                     <a href="/submit" class="form-control rounded-pill bg-soft py-2 text-decoration-none text-muted">
                         Ne düşünüyorsun? Yeni gönderi oluştur...
@@ -133,29 +106,28 @@
                 </div>
             </div>
 
-            <!-- Sort & View Bar -->
-            <div class="card rounded-4 mb-3">
-                <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div id="sortControls" class="sort-pills" role="group">
-                        <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>
-                        <button type="button" class="sort-pill" data-sort="new"><i class="bi bi-clock"></i>Yeni</button>
-                        <button type="button" class="sort-pill" data-sort="rising"><i class="bi bi-graph-up-arrow"></i>Yükselen</button>
-                        <button type="button" class="sort-pill" data-sort="controversial"><i class="bi bi-lightning"></i>Tartışmalı</button>
-                        <button type="button" class="sort-pill" data-sort="top"><i class="bi bi-trophy"></i>En İyi</button>
-                    </div>
-                    <div class="d-flex align-items-center gap-2">
-                        <select id="timeframeSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft d-none">
-                            <option value="all">Tüm Zamanlar</option>
-                            <option value="day">Bugün</option>
-                            <option value="week">Bu Hafta</option>
-                            <option value="month">Bu Ay</option>
-                        </select>
-                        <div id="viewModePills" class="view-mode-pills" role="group" aria-label="Görünüm Modu">
-                            <button type="button" class="view-mode-btn active" data-view-mode="card" title="Kart Görünümü" aria-label="Kart Görünümü"><i class="bi bi-view-stacked"></i></button>
-                            <button type="button" class="view-mode-btn" data-view-mode="classic" title="Klasik Görünüm" aria-label="Klasik Görünüm"><i class="bi bi-card-list"></i></button>
-                            <button type="button" class="view-mode-btn" data-view-mode="compact" title="Kompakt Görünüm" aria-label="Kompakt Görünüm"><i class="bi bi-list-ul"></i></button>
-                        </div>
-                    </div>
+            <!-- View Bar (Sort options commented out for future re-activation) -->
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <span class="small fw-semibold text-muted"><i class="bi bi-stars text-primary me-1" aria-hidden="true"></i>Akış</span>
+                <!-- İleride aktif edilecek: Akış Sıralama Seçenekleri
+                <div id="sortControls" class="sort-pills" role="group">
+                    <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>
+                    <button type="button" class="sort-pill" data-sort="new"><i class="bi bi-clock"></i>Yeni</button>
+                    <button type="button" class="sort-pill" data-sort="rising"><i class="bi bi-graph-up-arrow"></i>Yükselen</button>
+                    <button type="button" class="sort-pill" data-sort="controversial"><i class="bi bi-lightning"></i>Tartışmalı</button>
+                    <button type="button" class="sort-pill" data-sort="top"><i class="bi bi-trophy"></i>En İyi</button>
+                </div>
+                <select id="timeframeSelect" class="form-select form-select-sm w-auto rounded-pill bg-soft d-none">
+                    <option value="all">Tüm Zamanlar</option>
+                    <option value="day">Bugün</option>
+                    <option value="week">Bu Hafta</option>
+                    <option value="month">Bu Ay</option>
+                </select>
+                -->
+                <div id="viewModePills" class="view-mode-pills ms-auto" role="group" aria-label="Görünüm Modu">
+                    <button type="button" class="view-mode-btn active" data-view-mode="card" title="Kart Görünümü" aria-label="Kart Görünümü"><i class="bi bi-view-stacked"></i></button>
+                    <button type="button" class="view-mode-btn" data-view-mode="classic" title="Klasik Görünüm" aria-label="Klasik Görünüm"><i class="bi bi-card-list"></i></button>
+                    <button type="button" class="view-mode-btn" data-view-mode="compact" title="Kompakt Görünüm" aria-label="Kompakt Görünüm"><i class="bi bi-list-ul"></i></button>
                 </div>
             </div>
 
@@ -166,7 +138,31 @@
             </button>
 
             <!-- Posts -->
-            <div id="postsContainer"></div>
+            <div id="postsContainer">
+                <div class="skeleton-card mb-3" aria-hidden="true">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="skeleton-circle"></div>
+                        <div class="flex-grow-1">
+                            <div class="skeleton-line w-25 mb-2"></div>
+                            <div class="skeleton-line w-25" style="height:9px;opacity:0.7;"></div>
+                        </div>
+                    </div>
+                    <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                    <div class="skeleton-line w-100 mb-2"></div>
+                    <div class="skeleton-line w-50"></div>
+                </div>
+                <div class="skeleton-card mb-3" aria-hidden="true">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="skeleton-circle"></div>
+                        <div class="flex-grow-1">
+                            <div class="skeleton-line w-25 mb-2"></div>
+                            <div class="skeleton-line w-25" style="height:9px;opacity:0.7;"></div>
+                        </div>
+                    </div>
+                    <div class="skeleton-line skeleton-line-lg w-75 mb-2"></div>
+                    <div class="skeleton-line w-100"></div>
+                </div>
+            </div>
 
             <!-- Infinite Scroll Sentinel + Fallback -->
             <div id="feedSentinel" class="py-2"></div>
@@ -182,7 +178,11 @@
                     <div class="card-body">
                         <h6 class="fw-bold mb-3"><i class="bi bi-compass text-primary me-1"></i>Öne Çıkan Topluluklar</h6>
                         <div id="trendingCommunities">
-                            <div class="small text-muted">Yükleniyor...</div>
+                            <div class="d-flex flex-column gap-2" aria-hidden="true">
+                                <div class="skeleton-line w-75"></div>
+                                <div class="skeleton-line w-50"></div>
+                                <div class="skeleton-line w-75"></div>
+                            </div>
                         </div>
                         <hr class="my-3">
                         <div class="small text-muted d-flex justify-content-between align-items-center">

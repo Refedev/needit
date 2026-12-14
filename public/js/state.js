@@ -5,6 +5,23 @@ let currentUser = null;
 let authPromise = null;
 const listeners = new Set();
 
+function hydrateCachedUser() {
+    if (!getToken()) return null;
+    try {
+        const raw = localStorage.getItem('user');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id && parsed.username) {
+            return parsed;
+        }
+    } catch {
+        // ignore corrupted cache
+    }
+    return null;
+}
+
+currentUser = hydrateCachedUser();
+
 export function getCurrentUser() {
     return currentUser;
 }

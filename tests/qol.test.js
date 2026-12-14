@@ -1,6 +1,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { io: ioClient } = require('socket.io-client');
+const { pool } = require('../db/database');
 const { request, app, setupSuite, teardownSuite, registerAndLogin } = require('./helpers');
 
 describe('Needit Quality-of-Life (QoL) Features Tests', () => {
@@ -88,6 +89,64 @@ describe('Needit Quality-of-Life (QoL) Features Tests', () => {
             assert.equal(Number(payload.user_id), Number(userA.user.id));
         } finally {
             sock.close();
+        }
+    });
+
+    it('enforces karma and account age eligibility for creating communities', async () => {
+        const prevKarma = process.env.COMMUNITY_MIN_KARMA;
+        const prevAge = process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS;
+        process.env.COMMUNITY_MIN_KARMA = '50';
+        process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS = '7';
+
+        try {
+            const eligBefore = await request(app)
+                .get('/api/communities/eligibility')
+                .set('Authorization', `Bearer ${userB.token}`);
+            assert.equal(eligBefore.status, 200);
+            assert.equal(eligBefore.body.eligible, false);
+            assert.equal(eligBefore.body.minKarma, 50);
+            assert.equal(eligBefore.body.minAccountAgeDays, 7);
+            assert.equal(eligBefore.body.karmaOk, false);
+            assert.equal(eligBefore.body.ageOk, false);
+
+            const denied = await request(app)
+                .post('/api/communities')
+                .set('Authorization', `Bearer ${userB.token}`)
+                .send({
+                    name: 'gated_comm_test',
+                    display_name: 'Kilitli Topluluk',
+                    description: 'Karma ve yaş kontrolü'
+                });
+            assert.equal(denied.status, 403);
+
+            await pool.query(
+                `UPDATE users SET karma = 65, created_at = NOW() - INTERVAL '10 days' WHERE id = $1`,
+                [userB.user.id]
+            );
+
+            const eligAfter = await request(app)
+                .get('/api/communities/eligibility')
+                .set('Authorization', `Bearer ${userB.token}`);
+            assert.equal(eligAfter.status, 200);
+            assert.equal(eligAfter.body.eligible, true);
+            assert.equal(eligAfter.body.karmaOk, true);
+            assert.equal(eligAfter.body.ageOk, true);
+
+            const allowed = await request(app)
+                .post('/api/communities')
+                .set('Authorization', `Bearer ${userB.token}`)
+                .send({
+                    name: 'gated_comm_test',
+                    display_name: 'Kilidi Açılan Topluluk',
+                    description: 'Koşullar sağlanınca açılmalı'
+                });
+            assert.equal(allowed.status, 201);
+            assert.equal(allowed.body.name, 'gated_comm_test');
+        } finally {
+            if (prevKarma === undefined) delete process.env.COMMUNITY_MIN_KARMA;
+            else process.env.COMMUNITY_MIN_KARMA = prevKarma;
+            if (prevAge === undefined) delete process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS;
+            else process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS = prevAge;
         }
     });
 });
