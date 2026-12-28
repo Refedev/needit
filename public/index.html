@@ -36,27 +36,81 @@
     <div class="needit-shell-grid">
         <!-- Left Sidebar -->
         <aside class="d-none d-lg-block">
-            <div class="card rounded-4 mb-3 sticky-sidebar">
-                <div class="card-body p-2">
-                    <div class="d-flex justify-content-between align-items-center px-2 pt-1 mb-2">
-                        <span class="small fw-bold text-muted text-uppercase">Topluluklar</span>
-                    </div>
-                    <div id="sidebarCommunities" class="list-group list-group-flush">
-                        <div class="p-2 d-flex flex-column gap-2" aria-hidden="true">
-                            <div class="skeleton-line w-75"></div>
-                            <div class="skeleton-line w-50"></div>
-                            <div class="skeleton-line w-75"></div>
-                            <div class="skeleton-line w-50"></div>
+            <div class="sticky-sidebar">
+                <div id="quickFilterCard" class="card rounded-4 mb-3">
+                    <div class="card-body p-2">
+                        <div class="left-sidebar-heading mb-1">
+                            <i class="bi bi-funnel text-primary" aria-hidden="true"></i>
+                            <span>Hızlı Filtreler</span>
+                        </div>
+                        <div id="quickFilterList" class="left-filter-list" role="group" aria-label="Hızlı içerik filtreleri">
+                            <button type="button" class="left-filter-btn active" data-quick-filter="all" aria-pressed="true">
+                                <i class="bi bi-grid" aria-hidden="true"></i><span>Tümü</span>
+                            </button>
+                            <button type="button" class="left-filter-btn" data-quick-filter="poll" aria-pressed="false">
+                                <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span>Anketler</span>
+                            </button>
+                            <button type="button" class="left-filter-btn" data-quick-filter="media" aria-pressed="false">
+                                <i class="bi bi-image" aria-hidden="true"></i><span>Görsel / Medya</span>
+                            </button>
+                            <button type="button" class="left-filter-btn" data-quick-filter="link" aria-pressed="false">
+                                <i class="bi bi-link-45deg" aria-hidden="true"></i><span>Bağlantılar</span>
+                            </button>
+                            <button type="button" class="left-filter-btn" data-quick-filter="saved" aria-pressed="false">
+                                <i class="bi bi-bookmark" aria-hidden="true"></i><span>Kaydedilenler</span>
+                            </button>
                         </div>
                     </div>
-                    <div id="customFeedsSidebarSection" class="d-none">
+                </div>
+
+                <div id="leftPersonalCard" class="card rounded-4 mb-3 d-none">
+                    <div class="card-body p-2">
+                        <a id="leftProfileLink" href="/profile" class="left-profile-link text-decoration-none">
+                            <img id="leftProfileAvatarImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" class="post-avatar mb-0 object-fit-cover d-none" style="width:36px;height:36px;" alt="">
+                            <div id="leftProfileAvatarFallback" class="post-avatar mb-0" style="width:36px;height:36px;font-size:0.85rem;">?</div>
+                            <div class="min-w-0 flex-grow-1">
+                                <div id="leftProfileUsername" class="fw-bold small text-truncate">u/kullanıcı</div>
+                                <div class="left-profile-stats">
+                                    <span><i class="bi bi-stars text-primary" aria-hidden="true"></i><span id="leftProfileKarma">0</span></span>
+                                    <span><i class="bi bi-coin text-warning" aria-hidden="true"></i><span id="leftProfileCoins">0</span></span>
+                                </div>
+                            </div>
+                        </a>
+
                         <hr class="my-2">
-                        <div class="d-flex justify-content-between align-items-center px-2 mb-2">
-                            <span class="small fw-bold text-muted text-uppercase">Özel Akışlar</span>
-                            <button type="button" id="openCreateFeedBtn" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold">+ Yeni</button>
+                        <div class="d-flex justify-content-between align-items-center px-2 mb-1">
+                            <span class="left-sidebar-sublabel">Katıldığım Topluluklar</span>
+                            <span id="joinedCommunitiesCount" class="badge bg-soft text-body-secondary rounded-pill">0</span>
                         </div>
-                        <div id="sidebarCustomFeeds" class="list-group list-group-flush">
-                            <div class="small text-muted p-2">Henüz özel akış yok.</div>
+                        <div id="joinedCommunitiesList" class="left-joined-list">
+                            <div class="small text-muted px-2 py-1">Yükleniyor...</div>
+                        </div>
+
+                        <div id="customFeedsSidebarSection">
+                            <hr class="my-2">
+                            <div class="d-flex justify-content-between align-items-center px-2 mb-1">
+                                <span class="left-sidebar-sublabel">Özel Akışlar</span>
+                                <button type="button" id="openCreateFeedBtn" class="btn btn-sm btn-link text-decoration-none p-0 fw-semibold">+ Yeni</button>
+                            </div>
+                            <div id="sidebarCustomFeeds" class="list-group list-group-flush">
+                                <div class="small text-muted p-2">Henüz özel akış yok.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="hotDiscussionsCard" class="card rounded-4 mb-3">
+                    <div class="card-body p-2">
+                        <div class="left-sidebar-heading mb-2">
+                            <i class="bi bi-chat-dots text-primary" aria-hidden="true"></i>
+                            <span>Şu An Konuşulanlar</span>
+                        </div>
+                        <div id="hotDiscussionsList" class="left-discussion-list">
+                            <div class="p-2 d-flex flex-column gap-2" aria-hidden="true">
+                                <div class="skeleton-line w-100"></div>
+                                <div class="skeleton-line w-75"></div>
+                                <div class="skeleton-line w-100"></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -108,7 +162,10 @@
 
             <!-- View Bar (Sort options commented out for future re-activation) -->
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                <span class="small fw-semibold text-muted"><i class="bi bi-stars text-primary me-1" aria-hidden="true"></i>Akış</span>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span id="activeFeedLabel" class="small fw-semibold text-muted"><i class="bi bi-stars text-primary me-1" aria-hidden="true"></i><span>Akış</span></span>
+                    <button type="button" id="resetQuickFilterBtn" class="btn btn-sm btn-soft rounded-pill px-2 py-0 small d-none">Filtreyi Temizle</button>
+                </div>
                 <!-- İleride aktif edilecek: Akış Sıralama Seçenekleri
                 <div id="sortControls" class="sort-pills" role="group">
                     <button type="button" class="sort-pill active" data-sort="hot"><i class="bi bi-fire"></i>Popüler</button>

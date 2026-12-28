@@ -5,8 +5,9 @@ import { getThemePreference, setTheme, getDensity, setDensity, getNsfwMode, setN
 import { showToast } from '../toast.js';
 import { confirmDialog } from '../confirm.js';
 import { escapeHtml, safeUrl, formatRelativeTime } from '../sanitize.js';
-import { profileUrl, communityUrl } from '../routes.js';
-import { getPushState, subscribeToPush, unsubscribeFromPush, sendTestPush } from '../push.js';
+import { profileUrl, communityUrl, postUrl } from '../routes.js';
+import { getPushState, subscribeToPush, unsubscribeFromPush, sendTestPush, showBrowserNotification } from '../push.js';
+import { initRealtime } from '../dm.js';
 import { slugifyCommunityName } from '../createCommunityModal.js';
 
 const VALID_TABS = new Set(['account', 'appearance', 'notifications', 'privacy', 'feedback', 'communities']);
@@ -27,11 +28,20 @@ const CATEGORY_META = {
     other: { label: 'Genel', cls: 'fb-cat-badge--other', icon: 'bi-chat-square-text-fill' }
 };
 
+const STATUS_META = {
+    open: { label: 'Açık', cls: 'fb-status-badge--open', icon: 'bi-circle' },
+    reviewing: { label: 'İnceleniyor', cls: 'fb-status-badge--reviewing', icon: 'bi-search' },
+    planned: { label: 'Planlandı', cls: 'fb-status-badge--planned', icon: 'bi-calendar-check' },
+    completed: { label: 'Tamamlandı', cls: 'fb-status-badge--completed', icon: 'bi-check-circle-fill' }
+};
+
 let activeTab = 'account';
 let selectedRating = null;
 let feedbackFilter = 'all';
+let feedbackStatusFilter = 'all';
 let feedbackSort = 'new';
 let feedbackLoadedOnce = false;
+let modQueueFilter = 'open';
 let studioSlugManuallyEdited = false;
 let studioCheckSeq = 0;
 let studioCheckTimer = null;
@@ -203,12 +213,13 @@ async function refreshPushUi() {
     const desc = document.getElementById('pushStatusDesc');
     const toggleBtn = document.getElementById('pushToggleBtn');
     const testBtn = document.getElementById('pushTestBtn');
+    const braveHint = document.getElementById('pushBraveHint');
     if (!badge || !toggleBtn) return;
 
     const state = await getPushState();
     currentPushState = state;
 
-    if (!state.supported) {
+    if (!state.desktopSupported) {
         if (state.iosNeedsInstall) {
             badge.textContent = 'PWA Gerekli (iOS)';
             badge.className = 'badge rounded-pill text-bg-warning';
@@ -219,22 +230,12 @@ async function refreshPushUi() {
             badge.textContent = 'Desteklenmiyor';
             badge.className = 'badge rounded-pill text-bg-secondary';
             if (desc) {
-                desc.textContent = 'Bu tarayıcı Web Push bildirimlerini desteklemiyor.';
+                desc.textContent = 'Bu tarayıcı anlık veya masaüstü bildirimlerini desteklemiyor.';
             }
         }
         toggleBtn.disabled = true;
         testBtn?.classList.add('d-none');
-        return;
-    }
-
-    if (!state.serverEnabled) {
-        badge.textContent = 'Sunucuda Pasif';
-        badge.className = 'badge rounded-pill text-bg-secondary';
-        if (desc) {
-            desc.textContent = 'Sunucuda VAPID anahtarları yapılandırılmadığı için push bildirimleri şu an pasif.';
-        }
-        toggleBtn.disabled = true;
-        testBtn?.classList.add('d-none');
+        braveHint?.classList.add('d-none');
         return;
     }
 
@@ -246,28 +247,43 @@ async function refreshPushUi() {
         }
         toggleBtn.disabled = true;
         testBtn?.classList.add('d-none');
+        braveHint?.classList.toggle('d-none', !state.isBrave);
         return;
     }
 
     toggleBtn.disabled = false;
-    if (state.subscribed && state.permission === 'granted') {
-        badge.textContent = 'Aktif';
+    if (state.mode === 'push') {
+        badge.textContent = 'Aktif (Anlık Push)';
         badge.className = 'badge rounded-pill text-bg-success';
         if (desc) {
-            desc.textContent = 'Bu cihazda anlık push bildirimleri aktif. Takip ettiğin gönderilere yeni yorum geldiğinde ve DM aldığında bildirim alacaksın.';
+            desc.textContent = 'Bu cihazda arka plan Web Push bildirimleri aktif. Uygulama kapalıyken bile yeni yorum ve DM bildirimleri alacaksın.';
         }
         toggleBtn.className = 'btn btn-soft btn-sm rounded-pill px-3 fw-semibold';
         toggleBtn.innerHTML = '<i class="bi bi-bell-slash me-1" aria-hidden="true"></i>Bildirimleri Kapat';
         testBtn?.classList.remove('d-none');
+        braveHint?.classList.add('d-none');
+    } else if (state.mode === 'desktop') {
+        badge.textContent = 'Aktif (Masaüstü Modu)';
+        badge.className = 'badge rounded-pill text-bg-success';
+        if (desc) {
+            desc.textContent = state.isBrave
+                ? 'Brave masaüstü modu aktif: Needit açıkken tüm bildirimler ve DM mesajları işletim sistemi bildirimi olarak düşer.'
+                : 'Masaüstü bildirimleri aktif: Needit sekmesi açıkken anlık işletim sistemi bildirimleri alacaksın.';
+        }
+        toggleBtn.className = 'btn btn-soft btn-sm rounded-pill px-3 fw-semibold';
+        toggleBtn.innerHTML = '<i class="bi bi-bell-slash me-1" aria-hidden="true"></i>Bildirimleri Kapat';
+        testBtn?.classList.remove('d-none');
+        braveHint?.classList.toggle('d-none', !state.isBrave);
     } else {
         badge.textContent = 'Kapalı';
         badge.className = 'badge rounded-pill text-bg-secondary';
         if (desc) {
-            desc.textContent = 'Takip ettiğin gönderilere gelen yeni yorumlar ve özel mesajlar (DM) için uygulama kapalıyken veya masaüstü sekmesi açıkken anlık bildirim al.';
+            desc.textContent = 'Takip ettiğin gönderilere gelen yeni yorumlar ve özel mesajlar (DM) için anlık masaüstü/push bildirimlerini aç.';
         }
         toggleBtn.className = 'btn btn-primary btn-sm rounded-pill px-3 fw-semibold';
         toggleBtn.innerHTML = '<i class="bi bi-bell me-1" aria-hidden="true"></i>Bildirimleri Aç';
         testBtn?.classList.add('d-none');
+        braveHint?.classList.toggle('d-none', !state.isBrave);
     }
 }
 
@@ -314,6 +330,8 @@ function renderStarsBadge(rating) {
 
 function renderFeedbackItem(item) {
     const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
+    const statusKey = item.status || 'open';
+    const statusMeta = STATUS_META[statusKey] || STATUS_META.open;
     const authorLabel = item.is_guest ? escapeHtml(item.author_username || 'Misafir') : `u/${escapeHtml(item.author_username)}`;
     const safePage = item.page_url ? safeUrl(item.page_url) || (item.page_url.startsWith('/') ? item.page_url : null) : null;
     const relTime = formatRelativeTime(item.created_at);
@@ -329,10 +347,20 @@ function renderFeedbackItem(item) {
                     <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
                         <div class="d-flex align-items-center flex-wrap gap-2">
                             <span class="badge rounded-pill ${meta.cls}"><i class="bi ${meta.icon} me-1" aria-hidden="true"></i>${meta.label}</span>
+                            <span class="badge rounded-pill ${statusMeta.cls}"><i class="bi ${statusMeta.icon} me-1" aria-hidden="true"></i>${statusMeta.label}</span>
                             ${renderStarsBadge(item.rating)}
                             <span class="fw-bold">${escapeHtml(item.title)}</span>
                         </div>
-                        ${item.can_delete ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-fb-delete="${item.id}" title="Geri bildirimi sil" aria-label="Sil"><i class="bi bi-trash" aria-hidden="true"></i></button>` : ''}
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            ${item.can_manage_status ? `
+                                <select class="form-select form-select-sm fb-status-select" data-fb-status-id="${item.id}" aria-label="Geri bildirim durumu">
+                                    <option value="open" ${statusKey === 'open' ? 'selected' : ''}>Açık</option>
+                                    <option value="reviewing" ${statusKey === 'reviewing' ? 'selected' : ''}>İnceleniyor</option>
+                                    <option value="planned" ${statusKey === 'planned' ? 'selected' : ''}>Planlandı</option>
+                                    <option value="completed" ${statusKey === 'completed' ? 'selected' : ''}>Tamamlandı</option>
+                                </select>` : ''}
+                            ${item.can_delete ? `<button type="button" class="btn btn-link btn-sm text-danger p-0" data-fb-delete="${item.id}" title="Geri bildirimi sil" aria-label="Sil"><i class="bi bi-trash" aria-hidden="true"></i></button>` : ''}
+                        </div>
                     </div>
                     <p class="small mb-2 text-break" style="white-space: pre-line;">${escapeHtml(item.message)}</p>
                     <div class="d-flex align-items-center flex-wrap gap-2 small text-muted">
@@ -353,12 +381,12 @@ async function loadFeedbackList() {
 
     try {
         const res = await apiFetch(
-            `/feedback?category=${encodeURIComponent(feedbackFilter)}&sort=${encodeURIComponent(feedbackSort)}`
+            `/feedback?category=${encodeURIComponent(feedbackFilter)}&status=${encodeURIComponent(feedbackStatusFilter)}&sort=${encodeURIComponent(feedbackSort)}`
         );
         renderFeedbackStats(res.stats);
         const items = res.items || [];
         if (!items.length) {
-            container.innerHTML = '<div class="text-center text-muted small py-4 bg-soft rounded-4">Bu kategoride henüz geri bildirim yok. İlk geri bildirimi sen paylaş!</div>';
+            container.innerHTML = '<div class="text-center text-muted small py-4 bg-soft rounded-4">Bu filtrede henüz geri bildirim yok. İlk geri bildirimi sen paylaş!</div>';
             return;
         }
         container.innerHTML = items.map(renderFeedbackItem).join('');
@@ -402,6 +430,7 @@ function prefillPageUrlFromReferrer() {
     renderAccountAndPrivacy(user);
 
     if (user) {
+        initRealtime();
         void loadNotifPrefs();
         void refreshPushUi();
         if (!cachedUser || cachedUser.id !== user.id) {
@@ -560,12 +589,16 @@ document.getElementById('pushToggleBtn')?.addEventListener('click', async () => 
     if (!btn || btn.disabled) return;
     btn.disabled = true;
     try {
-        if (currentPushState?.subscribed) {
+        if (currentPushState?.mode && currentPushState.mode !== 'off') {
             await unsubscribeFromPush();
             showToast('Bu cihazda anlık bildirimler kapatıldı.', 'info');
         } else {
-            await subscribeToPush();
-            showToast('Anlık bildirimler açıldı! Artık takip ettiğin gönderi yorumları ve DM\'ler için bildirim alacaksın.', 'success');
+            const res = await subscribeToPush();
+            if (res?.mode === 'desktop') {
+                showToast('Masaüstü bildirimleri açıldı! Sekme açıkken anlık işletim sistemi bildirimi alacaksın.', 'success');
+            } else {
+                showToast('Anlık push bildirimleri açıldı!', 'success');
+            }
         }
     } catch (err) {
         showToast(err.message || 'Bildirim ayarı güncellenemedi.', 'danger');
@@ -574,18 +607,37 @@ document.getElementById('pushToggleBtn')?.addEventListener('click', async () => 
     }
 });
 
+document.getElementById('copyBravePrivacyUrlBtn')?.addEventListener('click', async () => {
+    try {
+        await navigator.clipboard.writeText('brave://settings/privacy');
+        showToast('brave://settings/privacy panoya kopyalandı.', 'success');
+    } catch {
+        showToast('Adres: brave://settings/privacy', 'info');
+    }
+});
+
 document.getElementById('pushTestBtn')?.addEventListener('click', async () => {
     const btn = document.getElementById('pushTestBtn');
     if (!btn) return;
     btn.disabled = true;
     try {
-        const res = await sendTestPush();
-        if (res?.sent > 0) {
-            showToast('Test bildirimi gönderildi!', 'success');
-        } else if (res?.configured === false) {
-            showToast('Sunucuda VAPID anahtarları ayarlı değil.', 'warning');
+        if (currentPushState?.mode === 'push') {
+            const res = await sendTestPush();
+            if (res?.sent > 0) {
+                showToast('Test bildirimi gönderildi!', 'success');
+                return;
+            }
+        }
+        const ok = await showBrowserNotification({
+            title: 'Needit Masaüstü Test Bildirimi',
+            body: 'Bildirimler bu tarayıcıda sorunsuz çalışıyor!',
+            url: '/settings?tab=notifications',
+            tag: 'needit-desktop-test'
+        });
+        if (ok) {
+            showToast('Masaüstü test bildirimi gönderildi!', 'success');
         } else {
-            showToast('Aktif push aboneliği bulunamadı. Bildirimleri kapatıp tekrar açmayı deneyin.', 'warning');
+            showToast('Bildirim gösterilemedi. Tarayıcı ve işletim sistemi bildirim izinlerini kontrol et.', 'warning');
         }
     } catch (err) {
         showToast(err.message || 'Test bildirimi gönderilemedi.', 'danger');
@@ -746,9 +798,35 @@ document.querySelectorAll('[data-fb-filter]').forEach((btn) => {
     });
 });
 
+document.getElementById('feedbackStatusSelect')?.addEventListener('change', (e) => {
+    feedbackStatusFilter = e.target.value || 'all';
+    void loadFeedbackList();
+});
+
 document.getElementById('feedbackSortSelect')?.addEventListener('change', (e) => {
     feedbackSort = e.target.value === 'top' ? 'top' : 'new';
     void loadFeedbackList();
+});
+
+document.getElementById('feedbackListContainer')?.addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-fb-status-id]');
+    if (!sel) return;
+    const id = Number(sel.dataset.fbStatusId);
+    const nextStatus = sel.value;
+    sel.disabled = true;
+    try {
+        await apiFetch(`/feedback/${id}/status`, {
+            method: 'PATCH',
+            body: { status: nextStatus }
+        });
+        showToast('Geri bildirim durumu güncellendi.', 'success');
+        await loadFeedbackList();
+    } catch (err) {
+        showToast(err.message || 'Durum güncellenemedi.', 'danger');
+        await loadFeedbackList();
+    } finally {
+        sel.disabled = false;
+    }
 });
 
 document.getElementById('feedbackListContainer')?.addEventListener('click', async (e) => {
@@ -957,21 +1035,158 @@ function renderManagedCommunities(list) {
     `).join('');
 }
 
+function renderCentralModQueue(data) {
+    const section = document.getElementById('centralModQueueSection');
+    const listEl = document.getElementById('centralModQueueList');
+    const openBadge = document.getElementById('modQueueOpenBadge');
+    if (!section || !listEl) return;
+
+    if (!data || Number(data.managedCount || 0) === 0) {
+        section.classList.add('d-none');
+        listEl.innerHTML = '';
+        return;
+    }
+
+    section.classList.remove('d-none');
+    const openCount = Number(data.openCount || 0);
+    if (openBadge) {
+        openBadge.textContent = `${openCount} açık`;
+        openBadge.className = `badge rounded-pill ${openCount > 0 ? 'badge-locked' : 'badge-pinned'}`;
+    }
+
+    const reports = Array.isArray(data.reports) ? data.reports : [];
+    if (!reports.length) {
+        listEl.innerHTML = '<div class="text-muted small py-3 bg-soft rounded-4 text-center">Bu görünümde şikayet kaydı bulunmuyor.</div>';
+        return;
+    }
+
+    listEl.innerHTML = reports.map((r) => {
+        const snippet = r.target_type === 'post'
+            ? (r.post_title || '[gönderi]')
+            : (r.comment_content || '[silinmiş yorum]');
+        const postHref = r.post_id
+            ? postUrl({ id: r.post_id, community_name: r.community_name, title: r.post_title })
+            : communityUrl(r.community_name);
+        const statusCls = r.status === 'open' ? 'karma-pill' : (r.status === 'resolved' ? 'badge-pinned' : 'bg-secondary');
+        const statusText = r.status === 'open' ? 'Açık' : (r.status === 'resolved' ? 'Çözüldü' : 'Reddedildi');
+        return `
+            <article class="mod-queue-card" data-mod-report-id="${r.id}">
+                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-1">
+                    <div class="d-flex align-items-center flex-wrap gap-1">
+                        <a href="${communityUrl(r.community_name)}" class="badge rounded-pill text-decoration-none" style="background-color:${escapeHtml(r.community_banner_color || '#4a76a8')};color:#fff;">n/${escapeHtml(r.community_name)}</a>
+                        <span class="badge rounded-pill bg-soft text-body border">${r.target_type === 'post' ? 'Gönderi' : 'Yorum'}</span>
+                        <span class="badge rounded-pill ${statusCls}">${statusText}</span>
+                    </div>
+                    <a href="${postHref}" class="small text-decoration-none fw-semibold">İçeriğe Git &rarr;</a>
+                </div>
+                <div class="small fw-semibold mb-1">Sebep: ${escapeHtml(r.reason)}</div>
+                <div class="small text-muted text-truncate mb-2">${escapeHtml(snippet)}</div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="small text-muted">
+                        Raporlayan: u/${escapeHtml(r.reporter_username)}
+                        ${r.target_author ? ` &middot; Yazar: u/${escapeHtml(r.target_author)}` : ''}
+                        &middot; ${escapeHtml(formatRelativeTime(r.created_at))}
+                    </span>
+                    ${r.status === 'open' ? `
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-danger rounded-pill px-3" data-mod-action="remove" data-mod-comm="${escapeHtml(r.community_name)}" data-mod-id="${r.id}">İçeriği Kaldır</button>
+                        <button type="button" class="btn btn-sm btn-soft rounded-pill px-3" data-mod-action="dismiss" data-mod-comm="${escapeHtml(r.community_name)}" data-mod-id="${r.id}">Reddet</button>
+                        ${r.target_author ? `
+                        <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" data-mod-action="ban" data-mod-comm="${escapeHtml(r.community_name)}" data-mod-id="${r.id}" data-mod-author="${escapeHtml(r.target_author)}">Yasakla</button>` : ''}
+                    </div>` : ''}
+                </div>
+            </article>`;
+    }).join('');
+}
+
+async function loadCentralModQueue(filter = modQueueFilter) {
+    try {
+        const data = await apiFetch(`/communities/mod/queue?status=${encodeURIComponent(filter)}`);
+        renderCentralModQueue(data);
+    } catch {
+        document.getElementById('centralModQueueSection')?.classList.add('d-none');
+    }
+}
+
 async function loadCommunityStudioState() {
     const user = getCurrentUser();
     if (!user) return;
     try {
-        const [elig, myComms] = await Promise.all([
+        const [elig, myComms, queueData] = await Promise.all([
             apiFetch('/communities/eligibility'),
-            apiFetch('/communities/my/list')
+            apiFetch('/communities/my/list'),
+            apiFetch(`/communities/mod/queue?status=${encodeURIComponent(modQueueFilter)}`).catch(() => null)
         ]);
         currentElig = elig;
         syncStudioGateUi();
         renderManagedCommunities(myComms);
+        renderCentralModQueue(queueData);
     } catch (err) {
         showToast(err.message || 'Topluluk alanı yüklenemedi.', 'danger');
     }
 }
+
+document.getElementById('modQueueFilterPills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mod-queue-filter]');
+    if (!btn) return;
+    modQueueFilter = btn.dataset.modQueueFilter === 'all' ? 'all' : 'open';
+    document.querySelectorAll('#modQueueFilterPills [data-mod-queue-filter]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+    });
+    void loadCentralModQueue(modQueueFilter);
+});
+
+document.getElementById('centralModQueueList')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-mod-action]');
+    if (!btn || btn.disabled) return;
+    const action = btn.dataset.modAction;
+    const comm = btn.dataset.modComm;
+    const reportId = Number(btn.dataset.modId);
+    const author = btn.dataset.modAuthor;
+
+    if (action === 'ban') {
+        const confirmed = await confirmDialog({
+            title: 'Kullanıcıyı Topluluktan Yasakla',
+            message: `u/${author} kullanıcısını n/${comm} topluluğundan yasaklamak ve şikayeti çözmek istiyor musunuz?`,
+            confirmLabel: 'Yasakla',
+            variant: 'danger'
+        });
+        if (!confirmed) return;
+        btn.disabled = true;
+        try {
+            await apiFetch(`/communities/${encodeURIComponent(comm)}/bans`, {
+                method: 'POST',
+                body: { username: author, reason: 'Merkezi moderatör kuyruğu kararı' }
+            });
+            await apiFetch(`/communities/${encodeURIComponent(comm)}/reports/${reportId}`, {
+                method: 'PUT',
+                body: { status: 'resolved', action: 'remove' }
+            });
+            showToast(`u/${author} yasaklandı ve içerik kaldırıldı.`, 'success');
+            await loadCentralModQueue(modQueueFilter);
+        } catch (err) {
+            showToast(err.message || 'İşlem başarısız.', 'danger');
+            btn.disabled = false;
+        }
+        return;
+    }
+
+    btn.disabled = true;
+    try {
+        await apiFetch(`/communities/${encodeURIComponent(comm)}/reports/${reportId}`, {
+            method: 'PUT',
+            body: {
+                status: action === 'remove' ? 'resolved' : 'dismissed',
+                action: action === 'remove' ? 'remove' : 'none'
+            }
+        });
+        showToast(action === 'remove' ? 'İçerik kaldırıldı.' : 'Şikayet reddedildi.', 'success');
+        await loadCentralModQueue(modQueueFilter);
+    } catch (err) {
+        showToast(err.message || 'İşlem başarısız.', 'danger');
+        btn.disabled = false;
+    }
+});
 
 document.getElementById('commGuidelinesAgree')?.addEventListener('change', (e) => {
     const btn = document.getElementById('unlockCommFormBtn');

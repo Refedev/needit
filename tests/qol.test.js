@@ -149,4 +149,119 @@ describe('Needit Quality-of-Life (QoL) Features Tests', () => {
             else process.env.COMMUNITY_MIN_ACCOUNT_AGE_DAYS = prevAge;
         }
     });
+
+    it('supports quick type filters (media, link), saved feed, and active discussions endpoint', async () => {
+        const linkPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({
+                title: 'Bağlantı filtresi testi',
+                content: 'İçerik',
+                link_url: 'https://example.com/haber'
+            });
+        assert.equal(linkPost.status, 201);
+
+        const textPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({
+                title: 'Yorumlu tartışma gönderisi',
+                content: 'Tartışma metni'
+            });
+        assert.equal(textPost.status, 201);
+
+        const c1 = await request(app)
+            .post(`/api/comments/${textPost.body.id}`)
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ content: 'İlk yorum' });
+        assert.equal(c1.status, 201);
+
+        const c2 = await request(app)
+            .post(`/api/comments/${textPost.body.id}`)
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({ content: 'İkinci yorum' });
+        assert.equal(c2.status, 201);
+
+        const linkList = await request(app).get('/api/posts?type=link');
+        assert.equal(linkList.status, 200);
+        assert.ok(linkList.body.posts.some((p) => p.id === linkPost.body.id));
+        assert.ok(!linkList.body.posts.some((p) => p.id === textPost.body.id));
+
+        const mediaList = await request(app).get('/api/posts?type=media');
+        assert.equal(mediaList.status, 200);
+        assert.ok(Array.isArray(mediaList.body.posts));
+
+        const guestSaved = await request(app).get('/api/posts?feed=saved');
+        assert.equal(guestSaved.status, 200);
+        assert.equal(guestSaved.body.posts.length, 0);
+
+        const saveRes = await request(app)
+            .post(`/api/posts/${linkPost.body.id}/save`)
+            .set('Authorization', `Bearer ${userB.token}`);
+        assert.equal(saveRes.status, 200);
+
+        const userSaved = await request(app)
+            .get('/api/posts?feed=saved')
+            .set('Authorization', `Bearer ${userB.token}`);
+        assert.equal(userSaved.status, 200);
+        assert.ok(userSaved.body.posts.some((p) => p.id === linkPost.body.id));
+        assert.ok(!userSaved.body.posts.some((p) => p.id === textPost.body.id));
+
+        const discRes = await request(app).get('/api/posts/discussions?limit=4');
+        assert.equal(discRes.status, 200);
+        assert.ok(Array.isArray(discRes.body));
+        assert.ok(discRes.body.length > 0);
+        assert.equal(discRes.body[0].id, textPost.body.id);
+        assert.equal(discRes.body[0].comment_count, 2);
+    });
+
+    it('returns profile milestones, centralized mod queue, and global/community RSS + canonical SEO links', async () => {
+        const profileRes = await request(app).get('/api/users/profile/qol_user_a');
+        assert.equal(profileRes.status, 200);
+        assert.ok(Array.isArray(profileRes.body.milestones));
+        const firstPostMilestone = profileRes.body.milestones.find((m) => m.key === 'first_post');
+        assert.ok(firstPostMilestone);
+        assert.equal(firstPostMilestone.unlocked, true);
+
+        const unauthQueue = await request(app).get('/api/communities/mod/queue');
+        assert.equal(unauthQueue.status, 401);
+
+        const commPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({
+                title: 'Kuyruk testi gönderisi',
+                content: 'Şikayet edilecek içerik',
+                community_id: (await request(app).get('/api/communities/oyun_dev_tr')).body.id
+            });
+        assert.equal(commPost.status, 201);
+
+        const repRes = await request(app)
+            .post(`/api/posts/${commPost.body.id}/report`)
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ reason: 'Kuyruk test şikayeti sebebi' });
+        assert.equal(repRes.status, 201);
+
+        const modQueue = await request(app)
+            .get('/api/communities/mod/queue?status=open')
+            .set('Authorization', `Bearer ${userA.token}`);
+        assert.equal(modQueue.status, 200);
+        assert.ok(modQueue.body.managedCount >= 1);
+        assert.ok(modQueue.body.openCount >= 1);
+        assert.ok(modQueue.body.reports.some((r) => Number(r.post_id) === Number(commPost.body.id)));
+
+        const rssRes = await request(app).get('/rss.xml');
+        assert.equal(rssRes.status, 200);
+        assert.match(String(rssRes.headers['content-type'] || ''), /rss\+xml/i);
+        assert.match(rssRes.text, /<rss version="2\.0">/);
+
+        const commRssRes = await request(app).get('/n/oyun_dev_tr/rss');
+        assert.equal(commRssRes.status, 200);
+        assert.match(commRssRes.text, /<rss version="2\.0">/);
+
+        const homeHtml = await request(app).get('/');
+        assert.equal(homeHtml.status, 200);
+        assert.match(homeHtml.text, /<link rel="canonical"/);
+        assert.match(homeHtml.text, /<link rel="alternate" type="application\/rss\+xml"[^>]+href="\/rss\.xml"/);
+    });
 });

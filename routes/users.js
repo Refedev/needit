@@ -6,7 +6,7 @@ const { validate } = require('../middleware/validate');
 const { stripHtml } = require('../utils/sanitize');
 const { slugify } = require('../utils/slug');
 const { enrichPosts } = require('../utils/postQueries');
-const { EXCLUSIVE_AWARDS } = require('../config/awards');
+const { EXCLUSIVE_AWARDS, POPULAR_AUTHOR_KARMA_THRESHOLD } = require('../config/awards');
 const { createNotification } = require('../utils/notifications');
 const AppError = require('../utils/AppError');
 
@@ -223,6 +223,7 @@ router.get('/profile/:username', optionalAuth, async (req, res, next) => {
                 u.created_at,
                 (SELECT COUNT(*)::int FROM posts WHERE user_id = u.id AND is_removed = FALSE) AS post_count,
                 (SELECT COUNT(*)::int FROM comments WHERE user_id = u.id AND is_deleted = FALSE) AS comment_count,
+                (SELECT COUNT(*)::int FROM communities WHERE creator_id = u.id) AS created_communities_count,
                 (SELECT COUNT(*)::int FROM user_follows WHERE following_id = u.id) AS follower_count,
                 (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = u.id) AS following_count,
                 CASE WHEN $2::int IS NOT NULL AND EXISTS(SELECT 1 FROM user_follows WHERE follower_id = $2 AND following_id = u.id) THEN TRUE ELSE FALSE END AS is_following,
@@ -250,6 +251,64 @@ router.get('/profile/:username', optionalAuth, async (req, res, next) => {
             tier: EXCLUSIVE_AWARDS[a.award_type]?.tier || 'primary',
             description: EXCLUSIVE_AWARDS[a.award_type]?.description || ''
         }));
+
+        const earnedSet = new Set(awardsRes.rows.map((a) => a.award_type));
+        const postCount = Number(user.post_count || 0);
+        const commentCount = Number(user.comment_count || 0);
+        const createdComms = Number(user.created_communities_count || 0);
+        const karmaVal = Number(user.karma || 0);
+        const clampedKarma = Math.min(Math.max(karmaVal, 0), POPULAR_AUTHOR_KARMA_THRESHOLD);
+        const firstPostDone = earnedSet.has('İlk Gönderi') || postCount >= 1;
+        const commentsDone = commentCount >= 5;
+        const founderDone = earnedSet.has('Topluluk Kurucusu') || createdComms >= 1;
+        const popularDone = earnedSet.has('Popüler Yazar') || karmaVal >= POPULAR_AUTHOR_KARMA_THRESHOLD;
+
+        user.milestones = [
+            {
+                key: 'first_post',
+                title: 'İlk Gönderi',
+                icon: 'bi-rocket-takeoff-fill',
+                reward: '+25 Coin',
+                current: Math.min(postCount, 1),
+                target: 1,
+                pct: firstPostDone ? 100 : 0,
+                unlocked: firstPostDone,
+                hint: firstPostDone ? 'Tamamlandı' : 'İlk gönderini paylaş'
+            },
+            {
+                key: 'first_5_comments',
+                title: 'Aktif Yorumcu',
+                icon: 'bi-chat-dots-fill',
+                reward: '5 Yorum',
+                current: Math.min(commentCount, 5),
+                target: 5,
+                pct: Math.min(100, Math.round((Math.min(commentCount, 5) / 5) * 100)),
+                unlocked: commentsDone,
+                hint: commentsDone ? 'Tamamlandı' : `${Math.max(0, 5 - commentCount)} yorum kaldı`
+            },
+            {
+                key: 'community_founder',
+                title: 'Topluluk Kurucusu',
+                icon: 'bi-bank2',
+                reward: '+50 Coin',
+                current: Math.min(createdComms, 1),
+                target: 1,
+                pct: founderDone ? 100 : 0,
+                unlocked: founderDone,
+                hint: founderDone ? 'Tamamlandı' : 'İlk topluluğunu kur'
+            },
+            {
+                key: 'popular_author',
+                title: 'Popüler Yazar',
+                icon: 'bi-stars',
+                reward: '+150 Coin',
+                current: clampedKarma,
+                target: POPULAR_AUTHOR_KARMA_THRESHOLD,
+                pct: Math.min(100, Math.round((clampedKarma / POPULAR_AUTHOR_KARMA_THRESHOLD) * 100)),
+                unlocked: popularDone,
+                hint: popularDone ? 'Tamamlandı' : `${Math.max(0, POPULAR_AUTHOR_KARMA_THRESHOLD - karmaVal)} karma kaldı`
+            }
+        ];
         user.is_cake_day = isCakeDay(user.created_at);
 
         res.json(user);

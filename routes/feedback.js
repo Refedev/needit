@@ -38,9 +38,25 @@ function sanitizePageUrl(raw) {
 
 const listQuerySchema = z.object({
     category: z.enum(['all', 'bug', 'feature', 'ux', 'other']).default('all'),
+    status: z.enum(['all', 'open', 'reviewing', 'planned', 'completed']).default('all'),
     sort: z.enum(['new', 'top']).default('new'),
     limit: z.coerce.number().int().min(1).max(50).default(30)
 });
+
+const updateStatusSchema = z.object({
+    status: z.enum(['open', 'reviewing', 'planned', 'completed'])
+});
+
+async function isUserModeratorAnywhere(userId) {
+    if (!userId) return false;
+    const modRes = await pool.query(
+        `SELECT 1 FROM community_members
+         WHERE user_id = $1 AND role IN ('admin', 'moderator')
+         LIMIT 1`,
+        [userId]
+    );
+    return modRes.rows.length > 0;
+}
 
 const createFeedbackSchema = z.object({
     category: z.enum(['bug', 'feature', 'ux', 'other']).default('bug'),
@@ -66,7 +82,7 @@ const idParamSchema = z.object({
     id: z.coerce.number().int().positive('Geçersiz geri bildirim ID.')
 });
 
-function formatFeedbackRow(row, currentUserId) {
+function formatFeedbackRow(row, currentUserId, canManageAll = false) {
     return {
         id: row.id,
         user_id: row.user_id,
@@ -82,19 +98,22 @@ function formatFeedbackRow(row, currentUserId) {
         created_at: row.created_at,
         vote_count: Number(row.vote_count || 0),
         user_voted: Boolean(row.user_voted),
-        can_delete: Boolean(currentUserId && row.user_id === currentUserId)
+        can_delete: Boolean(currentUserId && row.user_id === currentUserId),
+        can_manage_status: Boolean(currentUserId && (canManageAll || row.user_id === currentUserId))
     };
 }
 
 router.get('/', optionalAuth, validate({ query: listQuerySchema }), async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    const { category, sort, limit } = req.validated.query;
+    const { category, status, sort, limit } = req.validated.query;
     const userId = req.user ? req.user.id : null;
 
     try {
-        const statsRes = await pool.query(
-            'SELECT category, COUNT(*)::int AS count FROM feedback_items GROUP BY category'
-        );
+        const [statsRes, statusRes, canManageAll] = await Promise.all([
+            pool.query('SELECT category, COUNT(*)::int AS count FROM feedback_items GROUP BY category'),
+            pool.query('SELECT status, COUNT(*)::int AS count FROM feedback_items GROUP BY status'),
+            isUserModeratorAnywhere(userId)
+        ]);
         const stats = { total: 0, bug: 0, feature: 0, ux: 0, other: 0 };
         for (const r of statsRes.rows) {
             const c = Number(r.count || 0);
@@ -103,13 +122,25 @@ router.get('/', optionalAuth, validate({ query: listQuerySchema }), async (req, 
                 stats[r.category] = c;
             }
         }
+        const statusStats = { open: 0, reviewing: 0, planned: 0, completed: 0 };
+        for (const r of statusRes.rows) {
+            const key = r.status || 'open';
+            if (Object.prototype.hasOwnProperty.call(statusStats, key)) {
+                statusStats[key] = Number(r.count || 0);
+            }
+        }
 
         const params = [];
-        let whereClause = '';
+        const conditions = [];
         if (category !== 'all') {
             params.push(category);
-            whereClause = 'WHERE f.category = $1';
+            conditions.push(`f.category = $${params.length}`);
         }
+        if (status !== 'all') {
+            params.push(status);
+            conditions.push(`f.status = $${params.length}`);
+        }
+        const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
         const userIdx = params.length + 1;
         const limitIdx = params.length + 2;
         params.push(userId, limit);
@@ -140,8 +171,9 @@ router.get('/', optionalAuth, validate({ query: listQuerySchema }), async (req, 
         );
 
         res.json({
-            items: listRes.rows.map((r) => formatFeedbackRow(r, userId)),
-            stats
+            items: listRes.rows.map((r) => formatFeedbackRow(r, userId, canManageAll)),
+            stats,
+            statusStats
         });
     } catch (err) {
         next(err);
@@ -228,6 +260,27 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema }),
             voted,
             vote_count: Number(cntRes.rows[0]?.vote_count || 0)
         });
+    } catch (err) {
+        next(err);
+    }
+});
+
+router.patch('/:id/status', authenticateToken, validate({ params: idParamSchema, body: updateStatusSchema }), async (req, res, next) => {
+    const { id } = req.validated.params;
+    const { status } = req.validated.body;
+
+    try {
+        const rowRes = await pool.query('SELECT id, user_id FROM feedback_items WHERE id = $1', [id]);
+        const row = rowRes.rows[0];
+        if (!row) {
+            return next(new AppError(404, 'Geri bildirim bulunamadı.'));
+        }
+        const canManage = row.user_id === req.user.id || await isUserModeratorAnywhere(req.user.id);
+        if (!canManage) {
+            return next(new AppError(403, 'Bu geri bildirimin durumunu güncelleme yetkiniz yok.'));
+        }
+        await pool.query('UPDATE feedback_items SET status = $1 WHERE id = $2', [status, id]);
+        res.json({ id, status });
     } catch (err) {
         next(err);
     }

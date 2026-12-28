@@ -22,11 +22,11 @@ const listPostsQuerySchema = z.object({
     timeframe: z.enum(['day', 'week', 'month', 'all']).default('all'),
     community: z.string().trim().toLowerCase().max(32).optional(),
     flair: z.string().trim().max(50).optional(),
-    type: z.enum(['all', 'text', 'image', 'video', 'link', 'poll']).default('all'),
+    type: z.enum(['all', 'text', 'image', 'video', 'media', 'link', 'poll']).default('all'),
     customFeed: z.coerce.number().int().positive().optional(),
     cursor: z.string().trim().max(120).optional(),
     q: z.string().trim().max(120).optional(),
-    feed: z.enum(['all', 'subscribed', 'popular']).default('all')
+    feed: z.enum(['all', 'subscribed', 'popular', 'saved']).default('all')
 });
 
 const voteSchema = z.object({
@@ -84,11 +84,75 @@ const linkPreviewBodySchema = z.object({
     url: z.string().trim().min(1, 'URL gereklidir.').max(2048, 'URL çok uzun.')
 });
 
+const discussionsQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(10).default(4)
+});
+
 router.get('/awards/catalog', (_req, res) => {
     res.json({
         awards: Object.values(AWARD_CATALOG),
         exclusiveAwards: Object.values(EXCLUSIVE_AWARDS)
     });
+});
+
+router.get('/discussions', optionalAuth, validate({ query: discussionsQuerySchema }), async (req, res, next) => {
+    const { limit } = req.validated.query;
+    const userId = req.user ? req.user.id : null;
+
+    try {
+        const params = [];
+        const conditions = ['p.is_removed = FALSE'];
+        if (userId) {
+            params.push(userId);
+            const uIdx = params.length;
+            conditions.push(`p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $${uIdx})`);
+            conditions.push(`p.id NOT IN (SELECT post_id FROM hidden_posts WHERE user_id = $${uIdx})`);
+            conditions.push(`(p.community_id IS NULL OR p.community_id NOT IN (SELECT community_id FROM muted_communities WHERE user_id = $${uIdx}))`);
+        }
+        params.push(limit);
+        const limitIdx = params.length;
+
+        const sql = `
+            SELECT
+                p.id,
+                p.title,
+                p.created_at,
+                c.name AS community_name,
+                c.banner_color AS community_banner_color,
+                COALESCE(cm_agg.comment_count, 0)::int AS comment_count,
+                COALESCE(cm_agg.recent_comments, 0)::int AS recent_comments
+            FROM posts p
+            LEFT JOIN communities c ON p.community_id = c.id
+            LEFT JOIN (
+                SELECT post_id,
+                       COUNT(*)::int AS comment_count,
+                       SUM(CASE WHEN created_at >= NOW() - INTERVAL '24 hours' THEN 1 ELSE 0 END)::int AS recent_comments
+                FROM comments
+                WHERE is_deleted = FALSE
+                GROUP BY post_id
+            ) cm_agg ON cm_agg.post_id = p.id
+            WHERE ${conditions.join(' AND ')}
+            ORDER BY
+                CASE WHEN COALESCE(cm_agg.recent_comments, 0) > 0 THEN 1 ELSE 0 END DESC,
+                COALESCE(cm_agg.recent_comments, 0) DESC,
+                COALESCE(cm_agg.comment_count, 0) DESC,
+                p.created_at DESC
+            LIMIT $${limitIdx}
+        `;
+
+        const result = await pool.query(sql, params);
+        res.json(result.rows.map((row) => ({
+            id: Number(row.id),
+            title: row.title,
+            community_name: row.community_name || null,
+            community_banner_color: row.community_banner_color || null,
+            comment_count: Number(row.comment_count || 0),
+            recent_comments: Number(row.recent_comments || 0),
+            created_at: row.created_at
+        })));
+    } catch (err) {
+        next(err);
+    }
 });
 
 router.post('/link-preview', authenticateToken, validate({ body: linkPreviewBodySchema }), async (req, res, next) => {
@@ -111,7 +175,7 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
     const offset = (page - 1) * limit;
 
     try {
-        if (feed === 'subscribed' && !userId) {
+        if ((feed === 'subscribed' || feed === 'saved') && !userId) {
             return res.json({
                 posts: [],
                 pagination: { page, limit, total: 0, totalPages: 0, hasMore: false, nextCursor: null }
@@ -134,6 +198,10 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
         if (type && type !== 'all') {
             if (type === 'poll') {
                 conditions.push(`(p.type = 'poll' OR EXISTS (SELECT 1 FROM poll_options po WHERE po.post_id = p.id))`);
+            } else if (type === 'media') {
+                conditions.push(`(p.type IN ('image', 'video') OR (p.media_url IS NOT NULL AND p.media_url <> '' AND p.media_url <> '[]'))`);
+            } else if (type === 'link') {
+                conditions.push(`(p.type = 'link' OR (p.link_url IS NOT NULL AND p.link_url <> ''))`);
             } else {
                 filterParams.push(type);
                 conditions.push(`p.type = $${filterParams.length}`);
@@ -153,6 +221,9 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
         if (feed === 'subscribed' && userId) {
             filterParams.push(userId);
             conditions.push(`p.community_id IN (SELECT community_id FROM community_members WHERE user_id = $${filterParams.length})`);
+        } else if (feed === 'saved' && userId) {
+            filterParams.push(userId);
+            conditions.push(`p.id IN (SELECT post_id FROM saved_posts WHERE user_id = $${filterParams.length})`);
         } else if (feed === 'popular') {
             conditions.push('p.is_nsfw = FALSE');
         }
@@ -162,7 +233,7 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
             const uIdx = filterParams.length;
             conditions.push(`p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $${uIdx})`);
             conditions.push(`p.id NOT IN (SELECT post_id FROM hidden_posts WHERE user_id = $${uIdx})`);
-            if (!community && !customFeed) {
+            if (!community && !customFeed && feed !== 'saved') {
                 conditions.push(`(p.community_id IS NULL OR p.community_id NOT IN (SELECT community_id FROM muted_communities WHERE user_id = $${uIdx}))`);
             }
         }

@@ -149,11 +149,25 @@ function escapeXml(str) {
         .replace(/'/g, '&apos;');
 }
 
-function renderHtmlWithOg(templatePath, { title, description, url, image = null, type = 'website', jsonLd = null }) {
+function renderHtmlWithOg(
+    templatePath,
+    {
+        title,
+        description,
+        url,
+        image = null,
+        type = 'website',
+        jsonLd = null,
+        canonicalUrl = null,
+        rssUrl = null,
+        rssTitle = 'Needit RSS'
+    }
+) {
     const template = fs.readFileSync(templatePath, 'utf8');
     const safeTitle = escapeMeta(title || 'Needit');
     const safeDesc = escapeMeta(description || 'Needit — Topluluklar, tartışmalar ve paylaşımlar.');
     const safeUrl = escapeMeta(url || '');
+    const safeCanonical = escapeMeta(canonicalUrl || url || '');
     const safeType = escapeMeta(type);
 
     const metaTags = [
@@ -162,6 +176,8 @@ function renderHtmlWithOg(templatePath, { title, description, url, image = null,
         `<meta property="og:title" content="${safeTitle}">`,
         `<meta property="og:description" content="${safeDesc}">`,
         safeUrl ? `<meta property="og:url" content="${safeUrl}">` : '',
+        safeCanonical ? `<link rel="canonical" href="${safeCanonical}">` : '',
+        rssUrl ? `<link rel="alternate" type="application/rss+xml" title="${escapeMeta(rssTitle)}" href="${escapeMeta(rssUrl)}">` : '',
         image ? `<meta property="og:image" content="${escapeMeta(image)}">` : '',
         `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
         `<meta name="twitter:title" content="${safeTitle}">`,

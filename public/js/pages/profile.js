@@ -171,6 +171,40 @@ async function loadProfile() {
         }
 
         const isMe = me && me.username === user.username;
+        const milestonesCard = document.getElementById('profileMilestonesCard');
+        const milestonesGrid = document.getElementById('profileMilestonesGrid');
+        const milestonesSummary = document.getElementById('profileMilestonesSummary');
+        if (milestonesCard && milestonesGrid) {
+            const list = Array.isArray(user.milestones) ? user.milestones : [];
+            if (isMe && list.length) {
+                const doneCount = list.filter((m) => m.unlocked).length;
+                if (milestonesSummary) milestonesSummary.textContent = `${doneCount} / ${list.length}`;
+                milestonesGrid.innerHTML = list.map((m) => `
+                    <div class="milestone-card ${m.unlocked ? 'is-unlocked' : ''}">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <span class="d-inline-flex align-items-center gap-2 fw-bold small min-w-0">
+                                <span class="milestone-icon"><i class="bi ${escapeHtml(m.icon || 'bi-award-fill')}" aria-hidden="true"></i></span>
+                                <span class="text-truncate">${escapeHtml(m.title)}</span>
+                            </span>
+                            <span class="badge rounded-pill ${m.unlocked ? 'badge-pinned' : 'bg-soft text-muted border'}" style="font-size:0.75rem;">
+                                ${m.unlocked ? 'Açıldı' : escapeHtml(m.reward || '')}
+                            </span>
+                        </div>
+                        <div class="milestone-progress mb-1">
+                            <div class="milestone-fill" style="width: ${Math.min(100, Math.max(0, Number(m.pct || 0)))}%;"></div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center small text-muted" style="font-variant-numeric: tabular-nums;">
+                            <span>${escapeHtml(m.hint || '')}</span>
+                            <span class="fw-semibold">${Number(m.current || 0)} / ${Number(m.target || 0)}</span>
+                        </div>
+                    </div>
+                `).join('');
+                milestonesCard.classList.remove('d-none');
+            } else {
+                milestonesCard.classList.add('d-none');
+                milestonesGrid.innerHTML = '';
+            }
+        }
         const editBtn = document.getElementById('editProfileBtn');
         const settingsLink = document.getElementById('profileSettingsLink');
         const dmUserBtn = document.getElementById('dmProfileUserBtn');

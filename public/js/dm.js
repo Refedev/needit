@@ -2,6 +2,7 @@ import { apiFetch, getToken } from './api.js';
 import { escapeHtml, safeUrl } from './sanitize.js';
 import { getCurrentUser } from './state.js';
 import { showToast } from './toast.js';
+import { notifyDesktopIfFallback } from './push.js';
 
 let socket = null;
 let currentChatUserId = null;
@@ -436,6 +437,14 @@ export function initRealtime() {
                 actionLabel: 'Aç',
                 onAction: () => openDmModal(data.sender_id, data.sender_username)
             });
+            void notifyDesktopIfFallback({
+                title: `${data.sender_username || 'Yeni Mesaj'} — Needit DM`,
+                body: data.content,
+                url: `/?dm=${data.sender_id}&dmUser=${encodeURIComponent(data.sender_username || '')}`,
+                tag: `dm-${data.sender_id}`,
+                type: 'dm',
+                data: { senderId: data.sender_id, senderUsername: data.sender_username }
+            });
         }
     });
 
@@ -460,6 +469,17 @@ export function initRealtime() {
     socket.on('notification', (notif) => {
         if (notif && notif.message) {
             showToast(notif.message, 'primary');
+            const url = notif.post_id
+                ? `/comments/${notif.post_id}${notif.comment_id ? `#comment-${notif.comment_id}` : ''}`
+                : '/';
+            void notifyDesktopIfFallback({
+                title: 'Needit Bildirimi',
+                body: notif.message,
+                url,
+                tag: `notif-${notif.id || notif.type || 'general'}`,
+                type: notif.type || 'notification',
+                data: { notificationId: notif.id, postId: notif.post_id || null, commentId: notif.comment_id || null }
+            });
         }
         notificationListeners.forEach((fn) => fn(notif));
     });

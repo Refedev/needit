@@ -146,4 +146,38 @@ describe('Needit Settings & Open Beta Feedback Tests', () => {
         assert.equal(ownerDel.status, 200);
         assert.equal(ownerDel.body.deleted, true);
     });
+
+    it('supports roadmap status updates and filtering via PATCH /api/feedback/:id/status', async () => {
+        const fbRes = await request(app)
+            .post('/api/feedback')
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({
+                category: 'feature',
+                title: 'Yol haritası durum testi',
+                message: 'Durum rozetleri açık, planlandı ve tamamlandı olarak güncellenebilmeli.'
+            });
+        assert.equal(fbRes.status, 201);
+        const fbId = fbRes.body.id;
+        assert.equal(fbRes.body.status, 'open');
+
+        // Non-owner non-mod user cannot update status
+        const forbiddenPatch = await request(app)
+            .patch(`/api/feedback/${fbId}/status`)
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ status: 'planned' });
+        assert.equal(forbiddenPatch.status, 403);
+
+        // Owner updates status to planned
+        const okPatch = await request(app)
+            .patch(`/api/feedback/${fbId}/status`)
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({ status: 'planned' });
+        assert.equal(okPatch.status, 200);
+        assert.equal(okPatch.body.status, 'planned');
+
+        const plannedList = await request(app).get('/api/feedback?status=planned');
+        assert.equal(plannedList.status, 200);
+        assert.ok(plannedList.body.items.some((i) => i.id === fbId && i.status === 'planned'));
+        assert.ok(plannedList.body.statusStats.planned >= 1);
+    });
 });

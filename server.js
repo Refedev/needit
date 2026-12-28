@@ -118,7 +118,9 @@ app.get('/', (req, res) => {
     sendHtml(res, renderHtmlWithOg(path.join(PUBLIC_DIR, 'index.html'), {
         title: 'Needit — Topluluklar, Tartışmalar ve Paylaşımlar',
         description: 'Topluluklara katıl, içerik paylaş, tartış ve keşfet.',
-        url: fullUrl(req)
+        url: fullUrl(req),
+        rssUrl: '/rss.xml',
+        rssTitle: 'Needit — Son Gönderiler RSS'
     }));
 });
 
@@ -209,7 +211,53 @@ app.get('/m/:id', async (req, res) => {
     }));
 });
 
-app.get('/n/:name.rss', async (req, res) => {
+app.get('/rss.xml', async (req, res) => {
+    const origin = `${req.protocol}://${req.get('host')}`;
+    try {
+        const postsRes = await pool.query(
+            `SELECT p.id, p.title, p.content, p.created_at, u.username, c.name AS community_name
+             FROM posts p
+             JOIN users u ON u.id = p.user_id
+             LEFT JOIN communities c ON c.id = p.community_id
+             WHERE p.is_removed = FALSE AND p.is_nsfw = FALSE
+             ORDER BY p.created_at DESC
+             LIMIT 25`
+        );
+
+        const itemsXml = postsRes.rows.map((p) => {
+            const link = p.community_name
+                ? `${origin}/n/${encodeURIComponent(p.community_name)}/comments/${p.id}`
+                : `${origin}/comments/${p.id}`;
+            const summary = stripHtml(p.content || '').slice(0, 300);
+            const titleText = p.community_name
+                ? `[n/${p.community_name}] ${p.title || 'Gönderi'}`
+                : (p.title || 'Gönderi');
+            return `<item>
+      <title>${escapeXml(titleText)}</title>
+      <link>${escapeXml(link)}</link>
+      <guid isPermaLink="true">${escapeXml(link)}</guid>
+      <pubDate>${new Date(p.created_at).toUTCString()}</pubDate>
+      <author>${escapeXml(p.username)}</author>
+      <description>${escapeXml(summary)}</description>
+    </item>`;
+        }).join('\n    ');
+
+        const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>${escapeXml('Needit — Son Gönderiler')}</title>
+    <link>${escapeXml(`${origin}/`)}</link>
+    <description>${escapeXml('Needit topluluklarından en güncel paylaşımlar ve tartışmalar.')}</description>
+    ${itemsXml}
+  </channel>
+</rss>`;
+        res.type('application/rss+xml').send(rssXml);
+    } catch {
+        res.status(500).type('text/plain').send('RSS akışı oluşturulamadı.');
+    }
+});
+
+async function serveCommunityRss(req, res) {
     const name = String(req.params.name || '').toLowerCase();
     const origin = `${req.protocol}://${req.get('host')}`;
     try {
@@ -255,7 +303,10 @@ app.get('/n/:name.rss', async (req, res) => {
     } catch {
         res.status(500).type('text/plain').send('RSS akışı oluşturulamadı.');
     }
-});
+}
+
+app.get('/n/:name.rss', serveCommunityRss);
+app.get('/n/:name/rss', serveCommunityRss);
 
 app.get('/n/:name', async (req, res) => {
     const name = String(req.params.name || '').toLowerCase();
@@ -280,7 +331,9 @@ app.get('/n/:name', async (req, res) => {
         title,
         description,
         url: fullUrl(req),
-        image
+        image,
+        rssUrl: `/n/${encodeURIComponent(name)}.rss`,
+        rssTitle: `n/${name} RSS`
     }));
 });
 
@@ -393,16 +446,17 @@ app.get('/sitemap.xml', async (req, res) => {
             )
         ]);
 
-        const urls = [`<url><loc>${escapeXml(origin)}/</loc></url>`];
+        const urls = [`<url><loc>${escapeXml(origin)}/</loc><changefreq>hourly</changefreq><priority>1.0</priority></url>`];
         for (const c of commsRes.rows) {
-            urls.push(`<url><loc>${escapeXml(`${origin}/n/${encodeURIComponent(c.name)}`)}</loc></url>`);
+            const commLastmod = c.created_at ? `<lastmod>${new Date(c.created_at).toISOString()}</lastmod>` : '';
+            urls.push(`<url><loc>${escapeXml(`${origin}/n/${encodeURIComponent(c.name)}`)}</loc>${commLastmod}<changefreq>daily</changefreq><priority>0.8</priority></url>`);
         }
         for (const p of postsRes.rows) {
             const loc = p.community_name
                 ? `${origin}/n/${encodeURIComponent(p.community_name)}/comments/${p.id}`
                 : `${origin}/comments/${p.id}`;
             const lastmod = p.updated_at ? `<lastmod>${new Date(p.updated_at).toISOString()}</lastmod>` : '';
-            urls.push(`<url><loc>${escapeXml(loc)}</loc>${lastmod}</url>`);
+            urls.push(`<url><loc>${escapeXml(loc)}</loc>${lastmod}<changefreq>weekly</changefreq><priority>0.6</priority></url>`);
         }
 
         res.type('application/xml').send(

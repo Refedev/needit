@@ -5,7 +5,7 @@ import { initRealtime, openDmModal, onSocketEvent } from '../dm.js';
 import { renderPostCard, attachPostListHandlers, renderSkeletonCards } from '../postCard.js';
 import { escapeHtml, safeUrl } from '../sanitize.js';
 import { showToast } from '../toast.js';
-import { communityUrl } from '../routes.js';
+import { communityUrl, profileUrl, postUrl } from '../routes.js';
 import { initShortcuts, resetShortcutSelection } from '../shortcuts.js';
 import { renderRecentPostsWidget, clearRecentPosts } from '../recent.js';
 import { confirmDialog } from '../confirm.js';
@@ -20,6 +20,8 @@ let state = {
     sort: 'hot',
     timeframe: 'all',
     feed: 'all',
+    type: 'all',
+    quickFilter: 'all',
     customFeed: initialCustomFeedId,
     nextCursor: null,
     viewMode: localStorage.getItem('needit_view_mode') || 'card',
@@ -27,11 +29,50 @@ let state = {
     loading: false
 };
 
+const QUICK_FILTER_META = {
+    all: { label: 'Akış', icon: 'bi-stars' },
+    poll: { label: 'Anketler', icon: 'bi-bar-chart-line' },
+    media: { label: 'Görsel & Medya', icon: 'bi-image' },
+    link: { label: 'Bağlantılar', icon: 'bi-link-45deg' },
+    saved: { label: 'Kaydedilenler', icon: 'bi-bookmark' }
+};
+
+function renderLeftPersonalCard() {
+    const user = getCurrentUser();
+    const card = document.getElementById('leftPersonalCard');
+    if (!card) return;
+    card.classList.toggle('d-none', !user);
+    if (!user) return;
+
+    const link = document.getElementById('leftProfileLink');
+    const nameEl = document.getElementById('leftProfileUsername');
+    const karmaEl = document.getElementById('leftProfileKarma');
+    const coinsEl = document.getElementById('leftProfileCoins');
+    const imgEl = document.getElementById('leftProfileAvatarImg');
+    const fallbackEl = document.getElementById('leftProfileAvatarFallback');
+
+    if (link) link.href = profileUrl(user.username);
+    if (nameEl) nameEl.textContent = `u/${user.username}`;
+    if (karmaEl) karmaEl.textContent = String(user.karma ?? 0);
+    if (coinsEl) coinsEl.textContent = String(user.coins ?? 0);
+
+    const avatar = safeUrl(user.avatar_url);
+    if (avatar && imgEl) {
+        imgEl.src = avatar;
+        imgEl.classList.remove('d-none');
+        fallbackEl?.classList.add('d-none');
+    } else {
+        imgEl?.classList.add('d-none');
+        if (fallbackEl) {
+            fallbackEl.textContent = user.username.charAt(0).toUpperCase();
+            fallbackEl.classList.remove('d-none');
+        }
+    }
+}
+
 async function loadCustomFeeds() {
     const user = getCurrentUser();
-    const section = document.getElementById('customFeedsSidebarSection');
     const list = document.getElementById('sidebarCustomFeeds');
-    if (section) section.classList.toggle('d-none', !user);
     if (!user || !list) return;
 
     try {
@@ -71,24 +112,13 @@ async function loadActiveCustomFeedBanner() {
 }
 
 async function loadCommunities() {
-    const sidebarList = document.getElementById('sidebarCommunities');
     const trendingList = document.getElementById('trendingCommunities');
     const mobileChips = document.getElementById('mobileCommunityChips');
+    const joinedList = document.getElementById('joinedCommunitiesList');
+    const joinedCountEl = document.getElementById('joinedCommunitiesCount');
 
     try {
-        const communities = await apiFetch('/communities?sort=popular&limit=12');
-
-        if (sidebarList) {
-            sidebarList.innerHTML = communities.slice(0, 8).map((c) => `
-                <a href="${communityUrl(c.name)}" class="list-group-item list-group-item-action border-0 rounded-3 d-flex justify-content-between align-items-center py-2">
-                    <span class="d-flex align-items-center gap-2 text-truncate">
-                        <span class="rounded-circle d-inline-block flex-shrink-0" style="width:10px;height:10px;background:${escapeHtml(c.banner_color)};"></span>
-                        <span class="text-truncate small fw-medium">n/${escapeHtml(c.name)}</span>
-                    </span>
-                    <span class="badge bg-soft text-body-secondary rounded-pill">${c.member_count}</span>
-                </a>
-            `).join('');
-        }
+        const communities = await apiFetch('/communities?sort=popular&limit=30');
 
         if (mobileChips) {
             mobileChips.innerHTML = communities.slice(0, 10).map((c) => `
@@ -99,8 +129,28 @@ async function loadCommunities() {
             `).join('');
         }
 
+        if (joinedList) {
+            const joined = communities.filter((c) => Boolean(c.is_member));
+            if (joinedCountEl) joinedCountEl.textContent = String(joined.length);
+            if (!joined.length) {
+                joinedList.innerHTML = '<div class="small text-muted px-2 py-1">Henüz bir topluluğa katılmadın.</div>';
+            } else {
+                const renderJoinedItem = (c, extra = false) => `
+                    <a href="${communityUrl(c.name)}" class="left-joined-item ${extra ? 'left-joined-extra d-none' : ''}">
+                        <span class="left-joined-dot" style="background:${escapeHtml(c.banner_color || '#4a76a8')};"></span>
+                        <span class="text-truncate flex-grow-1">n/${escapeHtml(c.name)}</span>
+                        <span class="text-muted small">${c.member_count}</span>
+                    </a>`;
+                const itemsHtml = joined.map((c, idx) => renderJoinedItem(c, idx >= 6)).join('');
+                const moreBtn = joined.length > 6
+                    ? `<button type="button" class="left-joined-more-btn" data-action="toggle-all-joined">+${joined.length - 6} topluluk daha</button>`
+                    : '';
+                joinedList.innerHTML = `${itemsHtml}${moreBtn}`;
+            }
+        }
+
         if (trendingList) {
-            trendingList.innerHTML = communities.slice(0, 5).map((c) => `
+            trendingList.innerHTML = communities.slice(0, 8).map((c) => `
                 <div class="d-flex align-items-center justify-content-between gap-2 py-2 border-bottom last-border-0">
                     <a href="${communityUrl(c.name)}" class="text-decoration-none text-truncate d-flex align-items-center gap-2" style="color: var(--text-main);">
                         ${safeUrl(c.icon_url)
@@ -129,7 +179,36 @@ async function loadCommunities() {
             `).join('');
         }
     } catch {
-        if (sidebarList) sidebarList.innerHTML = '<div class="small text-muted p-2">Topluluklar yüklenemedi.</div>';
+        if (trendingList) trendingList.innerHTML = '<div class="small text-muted py-2">Topluluklar yüklenemedi.</div>';
+    }
+}
+
+async function loadHotDiscussions() {
+    const card = document.getElementById('hotDiscussionsCard');
+    const list = document.getElementById('hotDiscussionsList');
+    if (!card || !list) return;
+
+    try {
+        const items = await apiFetch('/posts/discussions?limit=4');
+        if (!Array.isArray(items) || !items.length) {
+            card.classList.add('d-none');
+            return;
+        }
+        card.classList.remove('d-none');
+        list.innerHTML = items.map((item) => `
+            <a href="${postUrl(item)}" class="left-discussion-item">
+                <div class="left-discussion-title">${escapeHtml(item.title || 'Başlıksız Gönderi')}</div>
+                <div class="left-discussion-meta">
+                    ${item.community_name
+                        ? `<span class="left-discussion-comm"><span class="left-joined-dot" style="background:${escapeHtml(item.community_banner_color || '#4a76a8')};"></span><span>n/${escapeHtml(item.community_name)}</span></span>`
+                        : '<span class="left-discussion-comm">Genel</span>'
+                    }
+                    <span class="left-discussion-comments"><i class="bi bi-chat-left-text" aria-hidden="true"></i>${Number(item.comment_count || 0)}</span>
+                </div>
+            </a>
+        `).join('');
+    } catch {
+        card.classList.add('d-none');
     }
 }
 
@@ -154,6 +233,7 @@ async function loadPosts({ append = false } = {}) {
             timeframe: state.timeframe,
             feed: state.feed
         });
+        if (state.type && state.type !== 'all') qs.set('type', state.type);
         if (state.customFeed) qs.set('customFeed', String(state.customFeed));
         if (append && state.sort === 'new' && state.nextCursor) {
             qs.set('cursor', state.nextCursor);
@@ -167,10 +247,20 @@ async function loadPosts({ append = false } = {}) {
         const renderOpts = { viewMode: state.viewMode };
         if (!append) {
             if (!posts.length) {
+                const emptyTextMap = {
+                    saved: 'Henüz kaydettiğin bir gönderi yok.',
+                    subscribed: 'Katıldığın topluluklarda henüz gönderi yok.'
+                };
+                const typeEmptyMap = {
+                    poll: 'Henüz anket gönderisi yok.',
+                    media: 'Henüz görsel veya video gönderisi yok.',
+                    link: 'Henüz bağlantılı gönderi yok.'
+                };
+                const emptyMsg = emptyTextMap[state.feed] || typeEmptyMap[state.type] || 'Henüz gönderi bulunamadı.';
                 container.innerHTML = `
                     <div class="card rounded-4 p-5 text-center text-muted">
                         <div class="empty-state-icon"><i class="bi bi-inbox" aria-hidden="true"></i></div>
-                        <p class="mb-3 fw-medium">${state.feed === 'subscribed' ? 'Katıldığın topluluklarda henüz gönderi yok.' : 'Henüz gönderi bulunamadı.'}</p>
+                        <p class="mb-3 fw-medium">${emptyMsg}</p>
                         <a href="/submit" class="btn btn-primary btn-sm rounded-pill mx-auto px-4 fw-semibold">İlk Paylaşımı Yap</a>
                     </div>`;
             } else {
@@ -288,6 +378,58 @@ function bindFeedEvents() {
         });
     });
 
+    const applyQuickFilter = (key, { reload = true } = {}) => {
+        if (key === 'saved' && !requireAuthOrRedirect()) return;
+        state.quickFilter = key;
+        state.customFeed = null;
+        document.getElementById('activeCustomFeedBanner')?.classList.add('d-none');
+        if (window.location.pathname.startsWith('/m/')) {
+            window.history.replaceState({}, '', '/');
+        }
+        if (key === 'saved') {
+            state.feed = 'saved';
+            state.type = 'all';
+        } else {
+            state.feed = 'all';
+            state.type = key;
+        }
+        document.querySelectorAll('#quickFilterList [data-quick-filter]').forEach((btn) => {
+            const active = btn.dataset.quickFilter === key;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        const meta = QUICK_FILTER_META[key] || QUICK_FILTER_META.all;
+        const labelEl = document.getElementById('activeFeedLabel');
+        if (labelEl) {
+            labelEl.innerHTML = `<i class="bi ${meta.icon} text-primary me-1" aria-hidden="true"></i><span>${escapeHtml(meta.label)}</span>`;
+        }
+        document.getElementById('resetQuickFilterBtn')?.classList.toggle('d-none', key === 'all');
+        if (reload) {
+            loadCustomFeeds();
+            loadPosts();
+        }
+    };
+
+    document.getElementById('quickFilterList')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-quick-filter]');
+        if (!btn) return;
+        applyQuickFilter(btn.dataset.quickFilter);
+    });
+
+    document.getElementById('resetQuickFilterBtn')?.addEventListener('click', () => {
+        applyQuickFilter('all');
+    });
+
+    document.getElementById('joinedCommunitiesList')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-action="toggle-all-joined"]');
+        if (!btn) return;
+        const extras = document.querySelectorAll('#joinedCommunitiesList .left-joined-extra');
+        const expanded = btn.dataset.expanded === '1';
+        extras.forEach((el) => el.classList.toggle('d-none', expanded));
+        btn.dataset.expanded = expanded ? '0' : '1';
+        btn.textContent = expanded ? `+${extras.length} topluluk daha` : 'Daha az göster';
+    });
+
     document.getElementById('openCreateFeedBtn')?.addEventListener('click', () => {
         if (!requireAuthOrRedirect()) return;
         window.bootstrap.Modal.getOrCreateInstance(document.getElementById('createFeedModal')).show();
@@ -381,6 +523,7 @@ function bindFeedEvents() {
 (async () => {
     renderNavbar();
     renderComposerOrGuestBanner();
+    renderLeftPersonalCard();
     bindFeedEvents();
 
     onSocketEvent('new_post', (data) => {
@@ -398,11 +541,12 @@ function bindFeedEvents() {
     });
 
     const authPromise = initAuth();
-    const initialPublicLoads = Promise.all([loadCommunities(), loadPosts()]);
+    const initialPublicLoads = Promise.all([loadCommunities(), loadPosts(), loadHotDiscussions()]);
 
     await authPromise;
     renderNavbar();
     initRealtime();
     renderComposerOrGuestBanner();
+    renderLeftPersonalCard();
     await Promise.all([initialPublicLoads, loadCustomFeeds(), loadActiveCustomFeedBanner()]);
 })();

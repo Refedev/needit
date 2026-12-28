@@ -21,7 +21,7 @@ function resolveShellKey(pathname) {
     if (pathname === '/search' || pathname === '/search.html') return '/__shell/search';
     if (pathname === '/login' || pathname === '/login.html' || pathname === '/verify-email' || pathname === '/reset-password') return '/__shell/login';
     if (pathname === '/welcome' || pathname === '/welcome.html') return '/__shell/welcome';
-    if (pathname.startsWith('/n/') && !pathname.endsWith('.rss') && !pathname.includes('/comments/')) return '/__shell/community';
+    if (pathname.startsWith('/n/') && !pathname.endsWith('.rss') && !pathname.endsWith('/rss') && !pathname.includes('/comments/')) return '/__shell/community';
     if (pathname.startsWith('/comments/') || pathname.includes('/comments/')) return '/__shell/post';
     if (pathname.startsWith('/u/')) return '/__shell/profile';
     return null;

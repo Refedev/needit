@@ -336,6 +336,18 @@
                                     </button>
                                 </div>
                             </div>
+                            <div id="pushBraveHint" class="push-brave-hint d-none mt-3">
+                                <div class="d-flex align-items-start gap-2">
+                                    <i class="bi bi-shield-exclamation text-primary mt-1" aria-hidden="true"></i>
+                                    <div class="min-w-0 flex-grow-1 small">
+                                        <div class="fw-semibold mb-1">Brave Masaüstü Tarayıcı Notu</div>
+                                        <p class="text-muted mb-2">Brave masaüstünde Google Push servisi varsayılan olarak kapalı olduğu için bildirimler otomatik <strong>Masaüstü Modu</strong> ile (sekme açıkken anlık OS bildirimi) çalışır. Tarayıcı kapalıyken de Web Push almak istersen Brave Ayarları &gt; Gizlilik altından <em>"Push mesajları için Google hizmetlerini kullan"</em> seçeneğini açabilirsin.</p>
+                                        <button type="button" id="copyBravePrivacyUrlBtn" class="btn btn-soft btn-sm rounded-pill px-3">
+                                            <i class="bi bi-clipboard me-1" aria-hidden="true"></i><code>brave://settings/privacy</code> kopyala
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="row g-3 mb-4 small">
@@ -475,10 +487,19 @@
                             <button type="button" class="flair-filter-pill" data-fb-filter="ux">UX (<span data-fb-count="ux">0</span>)</button>
                             <button type="button" class="flair-filter-pill" data-fb-filter="other">Genel (<span data-fb-count="other">0</span>)</button>
                         </div>
-                        <select id="feedbackSortSelect" class="form-select form-select-sm bg-soft" style="width: auto;">
-                            <option value="new">En Yeni</option>
-                            <option value="top">En Çok Oy Alan</option>
-                        </select>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <select id="feedbackStatusSelect" class="form-select form-select-sm bg-soft" style="width: auto;" aria-label="Durum filtresi">
+                                <option value="all">Tüm Durumlar</option>
+                                <option value="open">Açık</option>
+                                <option value="reviewing">İnceleniyor</option>
+                                <option value="planned">Planlandı</option>
+                                <option value="completed">Tamamlandı</option>
+                            </select>
+                            <select id="feedbackSortSelect" class="form-select form-select-sm bg-soft" style="width: auto;" aria-label="Sıralama">
+                                <option value="new">En Yeni</option>
+                                <option value="top">En Çok Oy Alan</option>
+                            </select>
+                        </div>
                     </div>
 
                     <div id="feedbackListContainer" class="d-flex flex-column gap-2">
@@ -625,6 +646,20 @@
                                     <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Topluluğu Oluştur
                                 </button>
                             </form>
+                        </div>
+
+                        <div id="centralModQueueSection" class="d-none pt-3 border-top mb-4">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h3 class="h6 fw-bold mb-0"><i class="bi bi-shield-exclamation text-primary me-1" aria-hidden="true"></i>Merkezi Moderatör Kuyruğu</h3>
+                                    <span id="modQueueOpenBadge" class="badge rounded-pill badge-locked">0 açık</span>
+                                </div>
+                                <div class="d-flex align-items-center gap-1" id="modQueueFilterPills">
+                                    <button type="button" class="flair-filter-pill active" data-mod-queue-filter="open">Açık Şikayetler</button>
+                                    <button type="button" class="flair-filter-pill" data-mod-queue-filter="all">Tümü</button>
+                                </div>
+                            </div>
+                            <div id="centralModQueueList" class="d-flex flex-column gap-2"></div>
                         </div>
 
                         <div id="commManagedSection" class="d-none pt-3 border-top">

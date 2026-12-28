@@ -216,7 +216,7 @@ router.get('/my/list', authenticateToken, async (req, res, next) => {
 });
 
 const RESERVED_COMMUNITY_SLUGS = new Set([
-    'all', 'popular', 'subscribed', 'available', 'eligibility', 'my', 'create', 'new', 'admin'
+    'all', 'popular', 'subscribed', 'available', 'eligibility', 'mod', 'my', 'create', 'new', 'admin'
 ]);
 
 async function evaluateCommunityEligibility(queryable, userId) {
@@ -284,6 +284,72 @@ router.get('/eligibility', authenticateToken, async (req, res, next) => {
     try {
         const result = await evaluateCommunityEligibility(pool, req.user.id);
         res.json(result);
+    } catch (err) {
+        next(err);
+    }
+});
+
+const modQueueQuerySchema = z.object({
+    status: z.enum(['open', 'all']).default('open')
+});
+
+router.get('/mod/queue', authenticateToken, validate({ query: modQueueQuerySchema }), async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const { status } = req.validated.query;
+    const userId = req.user.id;
+
+    try {
+        const managedRes = await pool.query(
+            `SELECT community_id FROM community_members
+             WHERE user_id = $1 AND role IN ('admin', 'moderator')`,
+            [userId]
+        );
+        const commIds = managedRes.rows.map((r) => Number(r.community_id));
+        if (!commIds.length) {
+            return res.json({ managedCount: 0, openCount: 0, reports: [] });
+        }
+
+        const statusFilter = status === 'open' ? `AND r.status = 'open'` : '';
+        const [reportsRes, openCountRes] = await Promise.all([
+            pool.query(
+                `SELECT r.id, r.target_type, r.target_id, r.reason, r.status, r.created_at, r.resolved_at,
+                        rep.username AS reporter_username,
+                        c.name AS community_name,
+                        c.display_name AS community_display_name,
+                        c.banner_color AS community_banner_color,
+                        p.id AS post_id,
+                        p.title AS post_title,
+                        p.is_removed AS post_is_removed,
+                        cm.content AS comment_content,
+                        cm.is_deleted AS comment_is_deleted,
+                        COALESCE(author_c.username, author_p.username) AS target_author
+                 FROM reports r
+                 JOIN users rep ON r.reporter_id = rep.id
+                 LEFT JOIN comments cm ON r.target_type = 'comment' AND r.target_id = cm.id
+                 LEFT JOIN posts p ON (r.target_type = 'post' AND r.target_id = p.id) OR (r.target_type = 'comment' AND cm.post_id = p.id)
+                 JOIN communities c ON p.community_id = c.id
+                 LEFT JOIN users author_p ON p.user_id = author_p.id
+                 LEFT JOIN users author_c ON cm.user_id = author_c.id
+                 WHERE p.community_id = ANY($1::int[]) ${statusFilter}
+                 ORDER BY CASE WHEN r.status = 'open' THEN 0 ELSE 1 END, r.created_at DESC
+                 LIMIT 80`,
+                [commIds]
+            ),
+            pool.query(
+                `SELECT COUNT(*)::int AS open_count
+                 FROM reports r
+                 LEFT JOIN comments cm ON r.target_type = 'comment' AND r.target_id = cm.id
+                 LEFT JOIN posts p ON (r.target_type = 'post' AND r.target_id = p.id) OR (r.target_type = 'comment' AND cm.post_id = p.id)
+                 WHERE p.community_id = ANY($1::int[]) AND r.status = 'open'`,
+                [commIds]
+            )
+        ]);
+
+        res.json({
+            managedCount: commIds.length,
+            openCount: Number(openCountRes.rows[0]?.open_count || 0),
+            reports: reportsRes.rows
+        });
     } catch (err) {
         next(err);
     }
