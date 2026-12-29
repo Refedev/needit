@@ -21,6 +21,7 @@ const {
     exchangeGoogleCode,
     generateUniqueUsername
 } = require('../utils/googleOAuth');
+const { computeEffectiveStreak } = require('../utils/retention');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -209,6 +210,10 @@ const onboardingSchema = z.object({
         .max(15)
         .optional()
         .default([])
+});
+
+const starterCommunitiesSchema = z.object({
+    communities: z.array(z.string().trim().min(1).max(60)).max(15).default([])
 });
 
 const deleteAccountSchema = z.object({
@@ -479,7 +484,8 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     try {
         const result = await pool.query(
             `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
-                    onboarding_completed, password, karma, post_karma, comment_karma, coins, avatar_url
+                    onboarding_completed, password, karma, post_karma, comment_karma, coins, avatar_url,
+                    streak_current, streak_longest, TO_CHAR(streak_last_active_date, 'YYYY-MM-DD') AS streak_last_active_date
              FROM users
              WHERE username = $1 OR LOWER(email) = LOWER($1)`,
             [username]
@@ -507,6 +513,7 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
             isProd: NODE_ENV === 'production'
         });
 
+        const streak = computeEffectiveStreak(user);
         res.json({
             token,
             user: {
@@ -521,7 +528,11 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
                 post_karma: user.post_karma,
                 comment_karma: user.comment_karma,
                 coins: user.coins,
-                avatar_url: user.avatar_url
+                avatar_url: user.avatar_url,
+                streak,
+                streak_current: streak.current,
+                streak_longest: streak.longest,
+                streak_active_today: streak.active_today
             }
         });
     } catch (err) {
@@ -541,7 +552,8 @@ router.post('/refresh', async (req, res, next) => {
         const rowRes = await pool.query(
             `SELECT rt.id AS refresh_id, rt.user_id, rt.revoked_at, rt.expires_at,
                     u.id, u.username, u.email, u.email_verified, u.has_password, (u.google_id IS NOT NULL) AS google_linked,
-                    u.onboarding_completed, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url
+                    u.onboarding_completed, u.karma, u.post_karma, u.comment_karma, u.coins, u.avatar_url,
+                    u.streak_current, u.streak_longest, TO_CHAR(u.streak_last_active_date, 'YYYY-MM-DD') AS streak_last_active_date
              FROM refresh_tokens rt
              JOIN users u ON u.id = rt.user_id
              WHERE rt.token_hash = $1`,
@@ -566,6 +578,7 @@ router.post('/refresh', async (req, res, next) => {
             isProd: NODE_ENV === 'production'
         });
 
+        const streak = computeEffectiveStreak(row);
         res.json({
             token: accessToken,
             user: {
@@ -580,7 +593,11 @@ router.post('/refresh', async (req, res, next) => {
                 post_karma: row.post_karma,
                 comment_karma: row.comment_karma,
                 coins: row.coins,
-                avatar_url: row.avatar_url
+                avatar_url: row.avatar_url,
+                streak,
+                streak_current: streak.current,
+                streak_longest: streak.longest,
+                streak_active_today: streak.active_today
             }
         });
     } catch (err) {
@@ -798,11 +815,40 @@ router.post('/onboarding', authenticateToken, validate({ body: onboardingSchema 
     }
 });
 
+router.post('/starter-communities', authenticateToken, validate({ body: starterCommunitiesSchema }), async (req, res, next) => {
+    const uniqueSlugs = [...new Set(req.validated.body.communities.map((s) => s.toLowerCase()))];
+    if (!uniqueSlugs.length) {
+        return res.json({ joinedCount: 0 });
+    }
+
+    try {
+        const placeholders = uniqueSlugs.map((_, i) => `$${i + 1}`).join(', ');
+        const commRes = await pool.query(
+            `SELECT id FROM communities WHERE LOWER(name) IN (${placeholders})`,
+            uniqueSlugs
+        );
+        let joinedCount = 0;
+        for (const c of commRes.rows) {
+            const ins = await pool.query(
+                `INSERT INTO community_members (community_id, user_id, role)
+                 VALUES ($1, $2, 'member')
+                 ON CONFLICT (community_id, user_id) DO NOTHING`,
+                [c.id, req.user.id]
+            );
+            joinedCount += ins.rowCount || 0;
+        }
+        res.json({ joinedCount });
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.get('/me', authenticateToken, async (req, res, next) => {
     try {
         const result = await pool.query(
             `SELECT id, username, email, email_verified, has_password, (google_id IS NOT NULL) AS google_linked,
-                    onboarding_completed, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at
+                    onboarding_completed, karma, post_karma, comment_karma, coins, avatar_url, avatar_config, bio, created_at,
+                    streak_current, streak_longest, TO_CHAR(streak_last_active_date, 'YYYY-MM-DD') AS streak_last_active_date
              FROM users WHERE id = $1`,
             [req.user.id]
         );
@@ -816,6 +862,8 @@ router.get('/me', authenticateToken, async (req, res, next) => {
             [req.user.id]
         );
         const exclusiveAwards = awardsResult.rows.map((a) => a.award_type);
+        const streak = computeEffectiveStreak(user);
+        delete user.streak_last_active_date;
 
         res.json({
             ...user,
@@ -824,6 +872,10 @@ router.get('/me', authenticateToken, async (req, res, next) => {
             has_password: user.has_password !== false,
             google_linked: Boolean(user.google_linked),
             onboarding_completed: user.onboarding_completed !== false,
+            streak,
+            streak_current: streak.current,
+            streak_longest: streak.longest,
+            streak_active_today: streak.active_today,
             exclusiveAwards
         });
     } catch (err) {

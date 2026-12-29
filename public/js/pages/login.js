@@ -259,7 +259,12 @@ loginForm?.addEventListener('submit', async (e) => {
         });
         localStorage.setItem('token', data.token);
         localStorage.setItem('user', JSON.stringify(data.user));
-        window.location.href = getNextUrl();
+        const next = getNextUrl();
+        if (data.user?.onboarding_completed === false) {
+            window.location.href = next && next !== '/' ? `/welcome?next=${encodeURIComponent(next)}` : '/welcome';
+            return;
+        }
+        window.location.href = next;
     } catch (err) {
         showAuthAlert(err.message || 'Giriş yapılamadı.');
     }
@@ -277,6 +282,25 @@ registerForm?.addEventListener('submit', async (e) => {
             auth: false,
             body: { username, email, password }
         });
+        try {
+            const loginData = await apiFetch('/auth/login', {
+                method: 'POST',
+                auth: false,
+                body: { username, password }
+            });
+            if (loginData?.token && loginData?.user) {
+                localStorage.setItem('token', loginData.token);
+                localStorage.setItem('user', JSON.stringify(loginData.user));
+                const next = getNextUrl();
+                const params = new URLSearchParams({ step: 'communities' });
+                if (res.verificationSent) params.set('verify', '1');
+                if (next && next !== '/') params.set('next', next);
+                window.location.href = `/welcome?${params.toString()}`;
+                return;
+            }
+        } catch {
+            // fallback to manual login prompt below
+        }
         const note = res.verificationSent
             ? 'Kayıt başarılı! E-posta kutunuza gelen doğrulama bağlantısına tıklayabilir ve hemen giriş yapabilirsiniz.'
             : 'Kayıt başarılı! Şimdi giriş yapabilirsiniz.';

@@ -171,6 +171,21 @@ async function loadProfile() {
         }
 
         const isMe = me && me.username === user.username;
+        const streakBadge = document.getElementById('profileStreakBadge');
+        if (streakBadge) {
+            const sCur = Math.max(0, Number(user.streak?.current ?? user.streak_current ?? 0));
+            const sLongest = Math.max(0, Number(user.streak?.longest ?? user.streak_longest ?? 0));
+            const sActive = Boolean(user.streak?.active_today ?? user.streak_active_today ?? false);
+            const showStreak = sCur > 0 || sLongest > 0 || isMe;
+            streakBadge.classList.toggle('d-none', !showStreak);
+            streakBadge.classList.toggle('is-active-today', sActive);
+            const daysEl = document.getElementById('profileStreakDays');
+            const bestWrap = document.getElementById('profileStreakBest');
+            const longestEl = document.getElementById('profileStreakLongest');
+            if (daysEl) daysEl.textContent = String(sCur);
+            if (longestEl) longestEl.textContent = String(sLongest);
+            if (bestWrap) bestWrap.classList.toggle('d-none', !(sLongest > sCur));
+        }
         const milestonesCard = document.getElementById('profileMilestonesCard');
         const milestonesGrid = document.getElementById('profileMilestonesGrid');
         const milestonesSummary = document.getElementById('profileMilestonesSummary');

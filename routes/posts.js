@@ -11,6 +11,7 @@ const { notifyMentions } = require('../utils/mentions');
 const { fetchLinkPreview } = require('../utils/linkPreview');
 const { formatBasePostRow, buildPollSummary, enrichPosts } = require('../utils/postQueries');
 const { logModAction } = require('../utils/modLog');
+const { safeRecordDailyStreak, checkAndNotifyVoteMilestone } = require('../utils/retention');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -27,6 +28,10 @@ const listPostsQuerySchema = z.object({
     cursor: z.string().trim().max(120).optional(),
     q: z.string().trim().max(120).optional(),
     feed: z.enum(['all', 'subscribed', 'popular', 'saved']).default('all')
+});
+
+const relatedQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(8).default(4)
 });
 
 const voteSchema = z.object({
@@ -408,6 +413,118 @@ router.get('/', optionalAuth, validate({ query: listPostsQuerySchema }), async (
     }
 });
 
+router.get('/:id/related', optionalAuth, validate({ params: idParamSchema, query: relatedQuerySchema }), async (req, res, next) => {
+    const postId = req.validated.params.id;
+    const { limit } = req.validated.query;
+    const userId = req.user ? req.user.id : null;
+
+    try {
+        const targetRes = await pool.query(
+            'SELECT id, community_id, is_nsfw FROM posts WHERE id = $1',
+            [postId]
+        );
+        const target = targetRes.rows[0];
+        if (!target) {
+            return next(new AppError(404, 'Gönderi bulunamadı.'));
+        }
+
+        const params = [postId, Boolean(target.is_nsfw), target.community_id];
+        const conditions = [
+            'p.is_removed = FALSE',
+            'p.id <> $1',
+            '($2::boolean = TRUE OR p.is_nsfw = FALSE)'
+        ];
+
+        if (userId) {
+            params.push(userId);
+            const uIdx = params.length;
+            conditions.push(`p.user_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = $${uIdx})`);
+            conditions.push(`p.id NOT IN (SELECT post_id FROM hidden_posts WHERE user_id = $${uIdx})`);
+            conditions.push(`(p.community_id IS NULL OR p.community_id NOT IN (SELECT community_id FROM muted_communities WHERE user_id = $${uIdx}))`);
+        }
+
+        params.push(limit);
+        const limitIdx = params.length;
+
+        const relatedRes = await pool.query(
+            `SELECT
+                p.id,
+                p.title,
+                p.type,
+                p.flair,
+                p.is_nsfw,
+                p.is_spoiler,
+                p.media_url,
+                p.community_id,
+                p.created_at,
+                u.username,
+                c.name AS community_name,
+                c.display_name AS community_display_name,
+                c.banner_color AS community_banner_color,
+                COALESCE(v_agg.score, 0)::int AS score,
+                COALESCE(c_agg.comment_count, 0)::int AS comment_count
+             FROM posts p
+             JOIN users u ON p.user_id = u.id
+             LEFT JOIN communities c ON p.community_id = c.id
+             LEFT JOIN (
+                 SELECT post_id, SUM(vote_type)::int AS score
+                 FROM votes
+                 GROUP BY post_id
+             ) v_agg ON v_agg.post_id = p.id
+             LEFT JOIN (
+                 SELECT post_id, COUNT(*)::int AS comment_count
+                 FROM comments
+                 WHERE is_deleted = FALSE
+                 GROUP BY post_id
+             ) c_agg ON c_agg.post_id = p.id
+             WHERE ${conditions.join(' AND ')}
+             ORDER BY
+                 CASE WHEN $3::int IS NOT NULL AND p.community_id = $3 THEN 0 ELSE 1 END ASC,
+                 (COALESCE(c_agg.comment_count, 0) * 3 + COALESCE(v_agg.score, 0)) DESC,
+                 p.created_at DESC
+             LIMIT $${limitIdx}`,
+            params
+        );
+
+        const items = relatedRes.rows.map((row) => {
+            let thumbnailUrl = null;
+            if (!row.is_nsfw && !row.is_spoiler && row.media_url) {
+                try {
+                    const parsed = JSON.parse(row.media_url);
+                    if (Array.isArray(parsed)) {
+                        const firstImg = parsed.find((m) => m && m.type === 'image' && m.url);
+                        if (firstImg) thumbnailUrl = firstImg.url;
+                    }
+                } catch {
+                    thumbnailUrl = null;
+                }
+            }
+
+            return {
+                id: row.id,
+                title: row.title,
+                type: row.type,
+                flair: row.flair || null,
+                is_nsfw: Boolean(row.is_nsfw),
+                is_spoiler: Boolean(row.is_spoiler),
+                thumbnail_url: thumbnailUrl,
+                community_name: row.community_name || null,
+                community_display_name: row.community_display_name || null,
+                community_banner_color: row.community_banner_color || null,
+                username: row.username,
+                score: Number(row.score || 0),
+                comment_count: Number(row.comment_count || 0),
+                created_at: row.created_at,
+                same_community: Boolean(target.community_id && Number(row.community_id) === Number(target.community_id))
+            };
+        });
+
+        res.json(items);
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.get('/:id', optionalAuth, validate({ params: idParamSchema }), async (req, res, next) => {
     const postId = req.validated.params.id;
     const userId = req.user ? req.user.id : null;
@@ -592,6 +709,8 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
         const mediaUrlJson = uploadedMedia.length > 0 ? JSON.stringify(uploadedMedia) : null;
 
         const client = await pool.connect();
+        let createdPostId = null;
+        const io = req.app.get('io');
         try {
             await client.query('BEGIN');
             const insertRes = await client.query(
@@ -629,7 +748,6 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
             );
             await grantExclusiveAward(client, userId, 'İlk Gönderi');
 
-            const io = req.app.get('io');
             if (hasText) {
                 await notifyMentions(client, io, {
                     text: req.body.content || '',
@@ -640,16 +758,19 @@ router.post('/', authenticateToken, upload.array('media', 10), async (req, res, 
             }
 
             await client.query('COMMIT');
-            if (io) {
-                io.emit('new_post', { id: postId, user_id: userId, community_id: communityId });
-            }
-            res.status(201).json({ id: postId, message: 'Gönderi paylaşıldı.' });
+            createdPostId = postId;
         } catch (err) {
             await client.query('ROLLBACK');
             throw err;
         } finally {
             client.release();
         }
+
+        await safeRecordDailyStreak(pool, userId, { io });
+        if (io) {
+            io.emit('new_post', { id: createdPostId, user_id: userId, community_id: communityId });
+        }
+        res.status(201).json({ id: createdPostId, message: 'Gönderi paylaşıldı.' });
     } catch (err) {
         next(err);
     }
@@ -726,11 +847,16 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
     const { voteType } = req.validated.body;
 
     const client = await pool.connect();
+    let committed = false;
+    let postOwner = null;
+    let karmaChange = 0;
+    let finalUserVote = 0;
+    let finalScore = 0;
     try {
         await client.query('BEGIN');
 
-        const postRes = await client.query('SELECT user_id, is_removed FROM posts WHERE id = $1 FOR UPDATE', [postId]);
-        const postOwner = postRes.rows[0];
+        const postRes = await client.query('SELECT user_id, title, is_removed FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+        postOwner = postRes.rows[0];
         if (!postOwner || postOwner.is_removed) {
             await client.query('ROLLBACK');
             return next(new AppError(404, 'Gönderi bulunamadı.'));
@@ -741,9 +867,6 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
             [postId, userId]
         );
         const existingVote = existingRes.rows[0];
-
-        let karmaChange = 0;
-        let finalUserVote = 0;
 
         if (existingVote) {
             if (existingVote.vote_type === voteType) {
@@ -779,17 +902,37 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
             'SELECT COALESCE(SUM(vote_type), 0)::int AS score FROM votes WHERE post_id = $1',
             [postId]
         );
+        finalScore = scoreRes.rows[0].score;
 
         await client.query('COMMIT');
-        res.json({
-            score: scoreRes.rows[0].score,
-            user_vote: finalUserVote
-        });
+        committed = true;
     } catch (err) {
         await client.query('ROLLBACK');
-        next(err);
+        return next(err);
     } finally {
         client.release();
+    }
+
+    if (committed) {
+        const io = req.app.get('io');
+        if (finalUserVote !== 0) {
+            await safeRecordDailyStreak(pool, userId, { io });
+        }
+        if (karmaChange > 0 && finalUserVote === 1 && postOwner.user_id !== userId) {
+            await checkAndNotifyVoteMilestone(pool, io, {
+                targetType: 'post',
+                targetId: postId,
+                ownerId: postOwner.user_id,
+                actorId: userId,
+                score: finalScore,
+                postId,
+                title: postOwner.title
+            });
+        }
+        res.json({
+            score: finalScore,
+            user_vote: finalUserVote
+        });
     }
 });
 
@@ -826,6 +969,7 @@ router.post('/:id/poll/vote', authenticateToken, validate({ params: idParamSchem
         }
 
         const poll = await buildPollSummary(pool, postId, post.poll_ends_at, userId);
+        await safeRecordDailyStreak(pool, userId, { io: req.app.get('io') });
         res.json({ poll });
     } catch (err) {
         next(err);

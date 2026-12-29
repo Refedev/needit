@@ -29,6 +29,9 @@ jobs:
         run: node db/migrate.js
 
       - name: Run automated test suite
+        env:
+          NODE_ENV: 'test'
+          DEV_IN_MEMORY_DB: 'true'
         run: npm test
 
       - name: Check production dependency vulnerabilities

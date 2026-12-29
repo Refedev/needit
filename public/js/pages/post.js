@@ -581,8 +581,77 @@ async function loadPost() {
         window.addEventListener('pagehide', () => emitSocketEvent('leave_post', Number(postId)));
         document.getElementById('liveCommentsBanner')?.addEventListener('click', () => loadComments());
         loadComments();
+        void loadRelatedPosts(post);
     } catch {
         container.innerHTML = '<div class="alert alert-danger rounded-4">Gönderi bulunamadı veya silinmiş.</div>';
+    }
+}
+
+async function loadRelatedPosts(post) {
+    const section = document.getElementById('relatedPostsSection');
+    const list = document.getElementById('relatedPostsList');
+    const heading = document.getElementById('relatedPostsHeading');
+    const commLink = document.getElementById('relatedCommunityLink');
+    if (!section || !list || !post?.id) return;
+
+    try {
+        const items = await apiFetch(`/posts/${post.id}/related?limit=4`);
+        if (!Array.isArray(items) || !items.length) {
+            section.classList.add('d-none');
+            return;
+        }
+
+        const hasSameComm = Boolean(post.community_name && items.some((x) => x.same_community));
+        if (heading) {
+            heading.textContent = hasSameComm
+                ? `Sıradaki Tartışmalar · n/${post.community_name}`
+                : 'Sıradaki Tartışmalar';
+        }
+        if (commLink) {
+            if (post.community_name) {
+                commLink.href = communityUrl(post.community_name);
+                commLink.textContent = `n/${post.community_name} topluluğuna git`;
+                commLink.classList.remove('d-none');
+            } else {
+                commLink.classList.add('d-none');
+            }
+        }
+
+        list.innerHTML = items.map((item) => {
+            const thumb = safeUrl(item.thumbnail_url);
+            const dotColor = /^#[0-9a-fA-F]{6}$/.test(item.community_banner_color || '') ? item.community_banner_color : '#4a76a8';
+            const commLabel = item.community_name
+                ? `<span class="related-post-comm"><span class="left-joined-dot" style="background:${escapeHtml(dotColor)};"></span><span>n/${escapeHtml(item.community_name)}</span></span>`
+                : '<span class="related-post-comm">Genel</span>';
+            const badges = [
+                item.is_nsfw ? '<span class="badge rounded-pill badge-nsfw">NSFW</span>' : '',
+                item.is_spoiler ? '<span class="badge rounded-pill badge-spoiler">Spoiler</span>' : '',
+                item.flair ? `<span class="badge rounded-pill bg-soft text-muted border fw-medium">${escapeHtml(item.flair)}</span>` : ''
+            ].filter(Boolean).join(' ');
+
+            return `
+            <a href="${postUrl(item)}" class="related-post-item text-decoration-none">
+                <div class="d-flex gap-3 align-items-start min-w-0 flex-grow-1">
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="related-post-meta mb-1">
+                            ${commLabel}
+                            <span class="text-muted">&middot; ${formatRelativeTime(item.created_at)}</span>
+                        </div>
+                        <div class="related-post-title mb-1">${escapeHtml(item.title || 'Başlıksız Gönderi')}</div>
+                        ${badges ? `<div class="d-flex flex-wrap gap-1 mb-2">${badges}</div>` : ''}
+                        <div class="related-post-stats">
+                            <span><i class="bi bi-shift" aria-hidden="true"></i>${Number(item.score || 0)}</span>
+                            <span><i class="bi bi-chat-left-text" aria-hidden="true"></i>${Number(item.comment_count || 0)}</span>
+                        </div>
+                    </div>
+                    ${thumb ? `<img src="${escapeHtml(thumb)}" class="related-post-thumb flex-shrink-0" alt="" loading="lazy">` : ''}
+                </div>
+            </a>`;
+        }).join('');
+
+        section.classList.remove('d-none');
+    } catch {
+        section.classList.add('d-none');
     }
 }
 

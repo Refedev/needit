@@ -109,6 +109,15 @@ describe('Needit UX Features API Tests', () => {
     });
 
     it('tracks DM unread counts across send, history read, and explicit PUT /read', async () => {
+        const f1 = await request(app)
+            .post('/api/users/profile/ux_member/follow')
+            .set('Authorization', `Bearer ${modUser.token}`);
+        assert.equal(f1.status, 200);
+        const f2 = await request(app)
+            .post('/api/users/profile/ux_mod/follow')
+            .set('Authorization', `Bearer ${memberUser.token}`);
+        assert.equal(f2.status, 200);
+
         const send1 = await request(app)
             .post('/api/dm/send')
             .set('Authorization', `Bearer ${modUser.token}`)
@@ -133,6 +142,7 @@ describe('Needit UX Features API Tests', () => {
         assert.equal(usersList.status, 200);
         const modEntry = usersList.body.find((u) => u.id === modUser.user.id);
         assert.equal(modEntry.unread_count, 2);
+        assert.equal(modEntry.dm_status, 'connected');
 
         const hist = await request(app)
             .get(`/api/dm/history/${modUser.user.id}`)
@@ -161,5 +171,79 @@ describe('Needit UX Features API Tests', () => {
             .get('/api/dm/unread-count')
             .set('Authorization', `Bearer ${memberUser.token}`);
         assert.equal(unreadFinal.body.unreadCount, 0);
+    });
+
+    it('enforces 1-message request limit for non-contacts with accept and reject flows', async () => {
+        const strangerA = await registerAndLogin('dm_stranger_a');
+        const strangerC = await registerAndLogin('dm_stranger_c');
+        const receiverB = await registerAndLogin('dm_receiver_b');
+
+        // 1. Stranger A sends 1 intro message -> succeeds as pending request
+        const firstMsg = await request(app)
+            .post('/api/dm/send')
+            .set('Authorization', `Bearer ${strangerA.token}`)
+            .send({ receiverId: receiverB.user.id, content: 'Merhaba, tanışabilir miyiz?' });
+        assert.equal(firstMsg.status, 201);
+        assert.equal(firstMsg.body.is_request, true);
+        assert.equal(firstMsg.body.dm_status, 'outgoing_request');
+
+        // 2. Second message from A before acceptance -> blocked (403)
+        const secondBlocked = await request(app)
+            .post('/api/dm/send')
+            .set('Authorization', `Bearer ${strangerA.token}`)
+            .send({ receiverId: receiverB.user.id, content: 'İkinci mesaj gitmemeli' });
+        assert.equal(secondBlocked.status, 403);
+
+        // 3. Receiver B sees incoming_request in status and inbox
+        const statusB = await request(app)
+            .get(`/api/dm/status/${strangerA.user.id}`)
+            .set('Authorization', `Bearer ${receiverB.token}`);
+        assert.equal(statusB.status, 200);
+        assert.equal(statusB.body.dm_status, 'incoming_request');
+
+        const inboxB = await request(app)
+            .get('/api/dm/users')
+            .set('Authorization', `Bearer ${receiverB.token}`);
+        assert.equal(inboxB.status, 200);
+        assert.ok(inboxB.body.some((u) => u.id === strangerA.user.id && u.dm_status === 'incoming_request'));
+
+        // 4. Receiver B accepts A's request -> A can now send unlimited messages
+        const acceptRes = await request(app)
+            .post(`/api/dm/requests/${strangerA.user.id}/accept`)
+            .set('Authorization', `Bearer ${receiverB.token}`);
+        assert.equal(acceptRes.status, 200);
+        assert.equal(acceptRes.body.accepted, true);
+
+        const afterAcceptMsg = await request(app)
+            .post('/api/dm/send')
+            .set('Authorization', `Bearer ${strangerA.token}`)
+            .send({ receiverId: receiverB.user.id, content: 'Teşekkürler, kabul ettiğin için!' });
+        assert.equal(afterAcceptMsg.status, 201);
+        assert.equal(afterAcceptMsg.body.dm_status, 'connected');
+
+        // 5. Stranger C sends 1 intro message -> B rejects -> unread cleared, hidden from inbox, C blocked from sending again
+        const cFirst = await request(app)
+            .post('/api/dm/send')
+            .set('Authorization', `Bearer ${strangerC.token}`)
+            .send({ receiverId: receiverB.user.id, content: 'Spam denemesi' });
+        assert.equal(cFirst.status, 201);
+        assert.equal(cFirst.body.is_request, true);
+
+        const rejectRes = await request(app)
+            .post(`/api/dm/requests/${strangerC.user.id}/reject`)
+            .set('Authorization', `Bearer ${receiverB.token}`);
+        assert.equal(rejectRes.status, 200);
+        assert.equal(rejectRes.body.rejected, true);
+
+        const inboxAfterReject = await request(app)
+            .get('/api/dm/users')
+            .set('Authorization', `Bearer ${receiverB.token}`);
+        assert.equal(inboxAfterReject.body.some((u) => u.id === strangerC.user.id), false);
+
+        const cSecond = await request(app)
+            .post('/api/dm/send')
+            .set('Authorization', `Bearer ${strangerC.token}`)
+            .send({ receiverId: receiverB.user.id, content: 'Tekrar yazıyorum' });
+        assert.equal(cSecond.status, 403);
     });
 });

@@ -1,5 +1,5 @@
 import { apiFetch } from '../api.js';
-import { initAuth, getCurrentUser, requireAuthOrRedirect } from '../state.js';
+import { initAuth, getCurrentUser, refreshCurrentUser, requireAuthOrRedirect } from '../state.js';
 import { renderNavbar } from '../navbar.js';
 import { initRealtime, openDmModal, onSocketEvent } from '../dm.js';
 import { renderPostCard, attachPostListHandlers, renderSkeletonCards } from '../postCard.js';
@@ -48,13 +48,39 @@ function renderLeftPersonalCard() {
     const nameEl = document.getElementById('leftProfileUsername');
     const karmaEl = document.getElementById('leftProfileKarma');
     const coinsEl = document.getElementById('leftProfileCoins');
+    const streakEl = document.getElementById('leftProfileStreak');
+    const streakWrap = document.getElementById('leftProfileStreakWrap');
+    const streakBanner = document.getElementById('leftStreakBanner');
     const imgEl = document.getElementById('leftProfileAvatarImg');
     const fallbackEl = document.getElementById('leftProfileAvatarFallback');
+
+    const streakCur = Math.max(0, Number(user.streak_current ?? user.streak?.current ?? 0));
+    const streakLongest = Math.max(0, Number(user.streak_longest ?? user.streak?.longest ?? 0));
+    const streakActiveToday = Boolean(user.streak_active_today ?? user.streak?.active_today ?? false);
 
     if (link) link.href = profileUrl(user.username);
     if (nameEl) nameEl.textContent = `u/${user.username}`;
     if (karmaEl) karmaEl.textContent = String(user.karma ?? 0);
     if (coinsEl) coinsEl.textContent = String(user.coins ?? 0);
+    if (streakEl) streakEl.textContent = String(streakCur);
+    streakWrap?.classList.toggle('is-active', streakActiveToday || streakCur > 0);
+
+    if (streakBanner) {
+        streakBanner.classList.remove('d-none');
+        streakBanner.classList.toggle('is-active', streakActiveToday);
+        if (streakActiveToday) {
+            const bestPart = streakLongest > streakCur ? ` · En iyi ${streakLongest}g` : '';
+            streakBanner.innerHTML = `<i class="bi bi-fire" aria-hidden="true"></i><span class="min-w-0 text-truncate">${streakCur} günlük seri · Bugün aktif${bestPart}</span>`;
+        } else {
+            const promptText = streakCur > 0 ? `${streakCur} günlük serini koru` : 'Günlük serini başlat';
+            streakBanner.innerHTML = `
+                <span class="d-inline-flex align-items-center gap-1 min-w-0 text-truncate">
+                    <i class="bi bi-fire" aria-hidden="true"></i>
+                    <span>${promptText}</span>
+                </span>
+                <button type="button" class="btn btn-sm btn-soft rounded-pill px-2 py-0 left-streak-btn" id="dailyStreakCheckinBtn">İşaretle</button>`;
+        }
+    }
 
     const avatar = safeUrl(user.avatar_url);
     if (avatar && imgEl) {
@@ -133,7 +159,7 @@ async function loadCommunities() {
             const joined = communities.filter((c) => Boolean(c.is_member));
             if (joinedCountEl) joinedCountEl.textContent = String(joined.length);
             if (!joined.length) {
-                joinedList.innerHTML = '<div class="small text-muted px-2 py-1">Henüz bir topluluğa katılmadın.</div>';
+                joinedList.innerHTML = '<div class="small text-muted px-2 py-1">Henüz topluluk seçmedin. <a href="/welcome?step=communities" class="fw-semibold text-decoration-none">Seç</a></div>';
             } else {
                 const renderJoinedItem = (c, extra = false) => `
                     <a href="${communityUrl(c.name)}" class="left-joined-item ${extra ? 'left-joined-extra d-none' : ''}">
@@ -418,6 +444,23 @@ function bindFeedEvents() {
 
     document.getElementById('resetQuickFilterBtn')?.addEventListener('click', () => {
         applyQuickFilter('all');
+    });
+
+    document.getElementById('leftPersonalCard')?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('#dailyStreakCheckinBtn');
+        if (!btn) return;
+        if (!requireAuthOrRedirect()) return;
+        btn.disabled = true;
+        try {
+            const res = await apiFetch('/users/me/streak/checkin', { method: 'POST' });
+            await refreshCurrentUser();
+            renderLeftPersonalCard();
+            const days = Number(res?.streak?.current || 1);
+            showToast(`Günlük serin güncellendi! (${days} gün)`, 'success');
+        } catch (err) {
+            btn.disabled = false;
+            showToast(err.message || 'Günlük seri güncellenemedi.', 'danger');
+        }
     });
 
     document.getElementById('joinedCommunitiesList')?.addEventListener('click', (e) => {

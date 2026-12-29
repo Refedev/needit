@@ -102,6 +102,19 @@ function initSocket(httpServer, corsOptions) {
                 );
                 if (blockRes.rows.length > 0) return;
 
+                const low = userId < receiverId ? userId : receiverId;
+                const high = userId < receiverId ? receiverId : userId;
+                const reqRes = await pool.query(
+                    `SELECT requester_id, status FROM dm_requests
+                     WHERE user_low = $1 AND user_high = $2
+                     LIMIT 1`,
+                    [low, high]
+                );
+                const reqRow = reqRes.rows[0];
+                if (reqRow && (reqRow.status === 'rejected' || (reqRow.status === 'pending' && Number(reqRow.requester_id) === userId))) {
+                    return;
+                }
+
                 emitToUser(io, receiverId, 'dm_typing', {
                     sender_id: userId,
                     sender_username: socket.user.username,

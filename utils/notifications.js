@@ -15,6 +15,8 @@ function getPushTitleForType(type) {
             return 'Needit — Yeni Takipçi';
         case 'upvote':
             return 'Needit — Yeni Beğeni';
+        case 'streak':
+            return 'Needit — Günlük Seri';
         default:
             return 'Needit Bildirimi';
     }

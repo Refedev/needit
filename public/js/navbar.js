@@ -151,6 +151,8 @@ function getNotifMeta(type) {
             return { icon: 'bi-trophy-fill', cls: 'notif-icon--award' };
         case 'follow':
             return { icon: 'bi-person-plus-fill', cls: 'notif-icon--follow' };
+        case 'streak':
+            return { icon: 'bi-fire', cls: 'notif-icon--award' };
         default:
             return { icon: 'bi-bell-fill', cls: 'notif-icon--default' };
     }
@@ -167,8 +169,11 @@ function renderNotificationsList(items) {
 
     list.innerHTML = items.map((n) => {
         const meta = getNotifMeta(n.type);
+        const href = n.post_id
+            ? `/comments/${n.post_id}${n.comment_id ? `#comment-${n.comment_id}` : ''}`
+            : (n.type === 'streak' ? '/profile' : '#');
         return `
-        <a href="${n.post_id ? `/comments/${n.post_id}` : '#'}" class="dropdown-item py-2 px-3 border-bottom text-wrap ${n.is_read ? 'opacity-75' : 'fw-semibold bg-soft'}" data-notif-id="${n.id}">
+        <a href="${href}" class="dropdown-item py-2 px-3 border-bottom text-wrap ${n.is_read ? 'opacity-75' : 'fw-semibold bg-soft'}" data-notif-id="${n.id}">
             <div class="d-flex align-items-start gap-2">
                 <span class="notif-icon ${meta.cls}"><i class="bi ${meta.icon}" aria-hidden="true"></i></span>
                 <div class="min-w-0 flex-grow-1">

@@ -24,6 +24,7 @@ const welcomeAlert = document.getElementById('welcomeAlert');
 let currentUser = null;
 let starterCommunities = [];
 const selectedCommunities = new Set();
+let isCommunitiesOnlyMode = false;
 let checkSeq = 0;
 let checkTimer = null;
 let usernameCheckState = { value: '', available: true, pending: false };
@@ -247,13 +248,45 @@ async function submitOnboarding({ username, bio, skipCommunities = false }) {
 
     const user = await initAuth({ requireAuth: true });
     if (!user) return;
-    if (user.onboarding_completed !== false) {
+    const params = new URLSearchParams(window.location.search);
+    isCommunitiesOnlyMode = params.get('step') === 'communities' && user.onboarding_completed !== false;
+    if (!isCommunitiesOnlyMode && user.onboarding_completed !== false) {
         window.location.replace(getNextUrl());
         return;
     }
 
     currentUser = user;
     renderAvatars(user);
+
+    if (isCommunitiesOnlyMode) {
+        stepPill1?.classList.add('d-none');
+        backBtn?.classList.add('d-none');
+        const heroBadge = document.getElementById('welcomeHeroBadge');
+        if (heroBadge) {
+            heroBadge.innerHTML = '<i class="bi bi-person-check-fill me-1" aria-hidden="true"></i>Hesabın Hazır';
+        }
+        const heroSubtitle = document.getElementById('welcomeHeroSubtitle');
+        if (heroSubtitle) {
+            heroSubtitle.textContent = 'İlgi alanlarına uygun toplulukları seçerek ana akışını kişiselleştir.';
+        }
+        if (params.get('verify') === '1') {
+            document.getElementById('welcomeVerifyNotice')?.classList.remove('d-none');
+        }
+        setStep(2);
+
+        try {
+            const list = await apiFetch('/communities?sort=popular&limit=12');
+            starterCommunities = Array.isArray(list) ? list : [];
+            starterCommunities.forEach((c) => {
+                if (c.is_member) selectedCommunities.add(c.name);
+            });
+        } catch {
+            starterCommunities = [];
+        }
+        renderCommunities();
+        return;
+    }
+
     if (usernameInput) {
         usernameInput.value = user.username || '';
     }
@@ -337,12 +370,33 @@ commGrid?.addEventListener('click', (e) => {
 });
 
 skipCommBtn?.addEventListener('click', () => {
+    if (isCommunitiesOnlyMode) {
+        window.location.replace(getNextUrl());
+        return;
+    }
     const chosen = (usernameInput?.value || '').trim();
     const bio = (bioInput?.value || '').trim();
     void submitOnboarding({ username: chosen, bio, skipCommunities: true });
 });
 
-finishBtn?.addEventListener('click', () => {
+finishBtn?.addEventListener('click', async () => {
+    if (isCommunitiesOnlyMode) {
+        hideWelcomeAlert();
+        if (finishBtn) finishBtn.disabled = true;
+        if (skipCommBtn) skipCommBtn.disabled = true;
+        try {
+            await apiFetch('/auth/starter-communities', {
+                method: 'POST',
+                body: { communities: [...selectedCommunities] }
+            });
+            window.location.replace(getNextUrl());
+        } catch (err) {
+            showWelcomeAlert(err.message || 'Topluluklar kaydedilemedi. Lütfen tekrar deneyin.');
+            if (finishBtn) finishBtn.disabled = false;
+            if (skipCommBtn) skipCommBtn.disabled = false;
+        }
+        return;
+    }
     const chosen = (usernameInput?.value || '').trim();
     const bio = (bioInput?.value || '').trim();
     void submitOnboarding({ username: chosen, bio, skipCommunities: false });

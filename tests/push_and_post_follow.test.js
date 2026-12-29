@@ -169,6 +169,11 @@ describe('Web Push Notifications & Post Following Tests', () => {
         assert.match(dmPush.payload.body, /DM push testidir/);
         assert.match(dmPush.payload.url, new RegExp(`dm=${charlie.user.id}`));
 
+        const acceptDm = await request(app)
+            .post(`/api/dm/requests/${charlie.user.id}/accept`)
+            .set('Authorization', `Bearer ${bob.token}`);
+        assert.equal(acceptDm.status, 200);
+
         const prefRes = await request(app)
             .put('/api/auth/me/notif-prefs')
             .set('Authorization', `Bearer ${bob.token}`)

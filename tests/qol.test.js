@@ -1,8 +1,9 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { io: ioClient } = require('socket.io-client');
-const { pool } = require('../db/database');
 const { request, app, setupSuite, teardownSuite, registerAndLogin } = require('./helpers');
+const { pool } = require('../db/database');
+const { recordDailyStreak } = require('../utils/retention');
 
 describe('Needit Quality-of-Life (QoL) Features Tests', () => {
     let baseUrl;
@@ -263,5 +264,219 @@ describe('Needit Quality-of-Life (QoL) Features Tests', () => {
         assert.equal(homeHtml.status, 200);
         assert.match(homeHtml.text, /<link rel="canonical"/);
         assert.match(homeHtml.text, /<link rel="alternate" type="application\/rss\+xml"[^>]+href="\/rss\.xml"/);
+    });
+
+    it('returns related discussions prioritizing same community and filtering current, removed, and NSFW posts', async () => {
+        const commRes = await request(app).get('/api/communities/oyun_dev_tr');
+        assert.equal(commRes.status, 200);
+        const commId = commRes.body.id;
+
+        const targetPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({ title: 'Ana SFW Oyun Tartışması', content: 'Hedef gönderi', community_id: commId });
+        assert.equal(targetPost.status, 201);
+
+        const sameCommPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ title: 'Aynı Topluluk İlgili Tartışma', content: 'İlgili', community_id: commId });
+        assert.equal(sameCommPost.status, 201);
+
+        const nsfwSameComm = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ title: 'NSFW Aynı Topluluk', content: 'Gizlenmeli', community_id: commId, is_nsfw: true });
+        assert.equal(nsfwSameComm.status, 201);
+
+        const removedSameComm = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ title: 'Kaldırılmış Gönderi', content: 'Görünmemeli', community_id: commId });
+        assert.equal(removedSameComm.status, 201);
+        await pool.query('UPDATE posts SET is_removed = TRUE WHERE id = $1', [removedSameComm.body.id]);
+
+        const otherCommPost = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userB.token}`)
+            .send({ title: 'Genel Alanda Tartışma', content: 'Diğer' });
+        assert.equal(otherCommPost.status, 201);
+
+        const missingRes = await request(app).get('/api/posts/999999/related');
+        assert.equal(missingRes.status, 404);
+
+        const relRes = await request(app).get(`/api/posts/${targetPost.body.id}/related?limit=6`);
+        assert.equal(relRes.status, 200);
+        assert.ok(Array.isArray(relRes.body));
+        assert.ok(relRes.body.length >= 2);
+        assert.ok(!relRes.body.some((p) => p.id === targetPost.body.id));
+        assert.ok(!relRes.body.some((p) => p.id === nsfwSameComm.body.id));
+        assert.ok(!relRes.body.some((p) => p.id === removedSameComm.body.id));
+        assert.equal(relRes.body[0].same_community, true);
+        assert.ok(relRes.body.some((p) => p.id === sameCommPost.body.id && p.same_community === true));
+        assert.ok(relRes.body.some((p) => p.id === otherCommPost.body.id && p.same_community === false));
+
+        const nsfwRelRes = await request(app).get(`/api/posts/${nsfwSameComm.body.id}/related?limit=6`);
+        assert.equal(nsfwRelRes.status, 200);
+        assert.ok(!nsfwRelRes.body.some((p) => p.id === nsfwSameComm.body.id));
+    });
+
+    it('sends deduplicated upvote milestone notifications for posts and comments reaching score 5', async () => {
+        const voters = await Promise.all([
+            registerAndLogin('ms_voter_1'),
+            registerAndLogin('ms_voter_2'),
+            registerAndLogin('ms_voter_3'),
+            registerAndLogin('ms_voter_4')
+        ]);
+
+        const postRes = await request(app)
+            .post('/api/posts')
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({ title: 'Eşik Bildirimi Test Gönderisi', content: 'Beş oya ulaşmalı.' });
+        assert.equal(postRes.status, 201);
+        const postId = postRes.body.id;
+
+        for (const v of voters) {
+            const vr = await request(app)
+                .post(`/api/posts/${postId}/vote`)
+                .set('Authorization', `Bearer ${v.token}`)
+                .send({ voteType: 1 });
+            assert.equal(vr.status, 200);
+        }
+
+        // Toggle voter 4 off (score 4) and back on (score 5) -> MUST NOT duplicate milestone notification
+        await request(app)
+            .post(`/api/posts/${postId}/vote`)
+            .set('Authorization', `Bearer ${voters[3].token}`)
+            .send({ voteType: 1 });
+        await request(app)
+            .post(`/api/posts/${postId}/vote`)
+            .set('Authorization', `Bearer ${voters[3].token}`)
+            .send({ voteType: 1 });
+
+        const postNotifs = await request(app)
+            .get('/api/notifications')
+            .set('Authorization', `Bearer ${userA.token}`);
+        assert.equal(postNotifs.status, 200);
+        const postMilestoneNotifs = postNotifs.body.notifications.filter(
+            (n) => n.type === 'upvote' && Number(n.post_id) === Number(postId) && !n.comment_id
+        );
+        assert.equal(postMilestoneNotifs.length, 1);
+        assert.match(postMilestoneNotifs[0].message, /5 puana ulaştı/);
+
+        // Comment reaching score 5 also triggers 1 upvote notification
+        const commRes = await request(app)
+            .post(`/api/comments/${postId}`)
+            .set('Authorization', `Bearer ${userA.token}`)
+            .send({ content: 'Eşik testi yorumu' });
+        assert.equal(commRes.status, 201);
+        const commentId = commRes.body.id;
+
+        for (const v of voters) {
+            const cv = await request(app)
+                .post(`/api/comments/${commentId}/vote`)
+                .set('Authorization', `Bearer ${v.token}`)
+                .send({ voteType: 1 });
+            assert.equal(cv.status, 200);
+        }
+
+        const commNotifs = await request(app)
+            .get('/api/notifications')
+            .set('Authorization', `Bearer ${userA.token}`);
+        const commentMilestoneNotifs = commNotifs.body.notifications.filter(
+            (n) => n.type === 'upvote' && Number(n.comment_id) === Number(commentId)
+        );
+        assert.equal(commentMilestoneNotifs.length, 1);
+        assert.match(commentMilestoneNotifs[0].message, /5 puana ulaştı/);
+    });
+
+    it('tracks daily streaks, resets after gap while preserving longest, and notifies at 3 days', async () => {
+        const streakUser = await registerAndLogin('streak_tester');
+        const userId = streakUser.user.id;
+
+        const d1 = new Date('2026-01-10T10:00:00Z');
+        const d2 = new Date('2026-01-11T10:00:00Z');
+        const d3 = new Date('2026-01-12T10:00:00Z');
+        const d6 = new Date('2026-01-15T10:00:00Z');
+
+        const s1 = await recordDailyStreak(pool, userId, { now: d1 });
+        assert.equal(s1.current, 1);
+        assert.equal(s1.longest, 1);
+        assert.equal(s1.updated, true);
+
+        const s1Again = await recordDailyStreak(pool, userId, { now: d1 });
+        assert.equal(s1Again.current, 1);
+        assert.equal(s1Again.updated, false);
+
+        const s2 = await recordDailyStreak(pool, userId, { now: d2 });
+        assert.equal(s2.current, 2);
+        assert.equal(s2.longest, 2);
+        assert.equal(s2.milestoneHit, null);
+
+        const s3 = await recordDailyStreak(pool, userId, { now: d3 });
+        assert.equal(s3.current, 3);
+        assert.equal(s3.longest, 3);
+        assert.equal(s3.milestoneHit, 3);
+
+        const notifsRes = await request(app)
+            .get('/api/notifications')
+            .set('Authorization', `Bearer ${streakUser.token}`);
+        assert.ok(notifsRes.body.notifications.some((n) => n.type === 'streak' && /3 günlük/.test(n.message)));
+
+        const sGap = await recordDailyStreak(pool, userId, { now: d6 });
+        assert.equal(sGap.current, 1);
+        assert.equal(sGap.longest, 3);
+
+        // API check-in endpoint + /auth/me + /users/profile/:username
+        const checkinRes = await request(app)
+            .post('/api/users/me/streak/checkin')
+            .set('Authorization', `Bearer ${streakUser.token}`);
+        assert.equal(checkinRes.status, 200);
+        assert.equal(checkinRes.body.streak.active_today, true);
+        assert.ok(checkinRes.body.streak.longest >= 3);
+
+        const meRes = await request(app)
+            .get('/api/auth/me')
+            .set('Authorization', `Bearer ${streakUser.token}`);
+        assert.equal(meRes.status, 200);
+        assert.equal(meRes.body.streak_active_today, true);
+        assert.ok(meRes.body.streak_longest >= 3);
+
+        const profRes = await request(app).get('/api/users/profile/streak_tester');
+        assert.equal(profRes.status, 200);
+        assert.ok(profRes.body.streak);
+        assert.ok(profRes.body.streak.longest >= 3);
+        const streakMilestone = profRes.body.milestones.find((m) => m.key === 'streak_7_days');
+        assert.ok(streakMilestone);
+        assert.equal(streakMilestone.target, 7);
+    });
+
+    it('lets local users join starter communities idempotently via POST /api/auth/starter-communities', async () => {
+        const localUser = await registerAndLogin('starter_local');
+
+        const unauth = await request(app)
+            .post('/api/auth/starter-communities')
+            .send({ communities: ['oyun_dev_tr'] });
+        assert.equal(unauth.status, 401);
+
+        const firstJoin = await request(app)
+            .post('/api/auth/starter-communities')
+            .set('Authorization', `Bearer ${localUser.token}`)
+            .send({ communities: ['oyun_dev_tr', 'OYUN_DEV_TR', 'olmayan_topluluk'] });
+        assert.equal(firstJoin.status, 200);
+        assert.equal(firstJoin.body.joinedCount, 1);
+
+        const secondJoin = await request(app)
+            .post('/api/auth/starter-communities')
+            .set('Authorization', `Bearer ${localUser.token}`)
+            .send({ communities: ['oyun_dev_tr'] });
+        assert.equal(secondJoin.status, 200);
+        assert.equal(secondJoin.body.joinedCount, 0);
+
+        const commDetail = await request(app)
+            .get('/api/communities/oyun_dev_tr')
+            .set('Authorization', `Bearer ${localUser.token}`);
+        assert.equal(commDetail.status, 200);
+        assert.equal(commDetail.body.user_role, 'member');
     });
 });

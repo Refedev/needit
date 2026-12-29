@@ -8,6 +8,7 @@ const { slugify } = require('../utils/slug');
 const { enrichPosts } = require('../utils/postQueries');
 const { EXCLUSIVE_AWARDS, POPULAR_AUTHOR_KARMA_THRESHOLD } = require('../config/awards');
 const { createNotification } = require('../utils/notifications');
+const { computeEffectiveStreak, recordDailyStreak } = require('../utils/retention');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -196,6 +197,18 @@ router.get('/me/hidden', authenticateToken, validate({ query: paginationQuerySch
     }
 });
 
+router.post('/me/streak/checkin', authenticateToken, async (req, res, next) => {
+    try {
+        const streak = await recordDailyStreak(pool, req.user.id, { io: req.app.get('io') });
+        if (!streak) {
+            return next(new AppError(401, 'Kullanıcı oturumu geçersiz.'));
+        }
+        res.json({ streak });
+    } catch (err) {
+        next(err);
+    }
+});
+
 router.put('/me/bio', authenticateToken, validate({ body: bioSchema }), async (req, res, next) => {
     const { bio } = req.validated.body;
     try {
@@ -221,6 +234,9 @@ router.get('/profile/:username', optionalAuth, async (req, res, next) => {
                 u.avatar_config,
                 u.bio,
                 u.created_at,
+                u.streak_current,
+                u.streak_longest,
+                TO_CHAR(u.streak_last_active_date, 'YYYY-MM-DD') AS streak_last_active_date,
                 (SELECT COUNT(*)::int FROM posts WHERE user_id = u.id AND is_removed = FALSE) AS post_count,
                 (SELECT COUNT(*)::int FROM comments WHERE user_id = u.id AND is_deleted = FALSE) AS comment_count,
                 (SELECT COUNT(*)::int FROM communities WHERE creator_id = u.id) AS created_communities_count,
@@ -253,6 +269,13 @@ router.get('/profile/:username', optionalAuth, async (req, res, next) => {
         }));
 
         const earnedSet = new Set(awardsRes.rows.map((a) => a.award_type));
+        const streak = computeEffectiveStreak(user);
+        user.streak = streak;
+        user.streak_current = streak.current;
+        user.streak_longest = streak.longest;
+        user.streak_active_today = streak.active_today;
+        delete user.streak_last_active_date;
+
         const postCount = Number(user.post_count || 0);
         const commentCount = Number(user.comment_count || 0);
         const createdComms = Number(user.created_communities_count || 0);
@@ -307,6 +330,17 @@ router.get('/profile/:username', optionalAuth, async (req, res, next) => {
                 pct: Math.min(100, Math.round((clampedKarma / POPULAR_AUTHOR_KARMA_THRESHOLD) * 100)),
                 unlocked: popularDone,
                 hint: popularDone ? 'Tamamlandı' : `${Math.max(0, POPULAR_AUTHOR_KARMA_THRESHOLD - karmaVal)} karma kaldı`
+            },
+            {
+                key: 'streak_7_days',
+                title: '7 Günlük Seri',
+                icon: 'bi-fire',
+                reward: '7 Gün',
+                current: Math.min(streak.longest, 7),
+                target: 7,
+                pct: Math.min(100, Math.round((Math.min(streak.longest, 7) / 7) * 100)),
+                unlocked: streak.longest >= 7,
+                hint: streak.longest >= 7 ? 'Tamamlandı' : `${Math.max(0, 7 - streak.longest)} gün kaldı`
             }
         ];
         user.is_cake_day = isCakeDay(user.created_at);

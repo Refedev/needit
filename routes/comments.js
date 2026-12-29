@@ -8,6 +8,7 @@ const { createNotification } = require('../utils/notifications');
 const { notifyMentions } = require('../utils/mentions');
 const { POPULAR_AUTHOR_KARMA_THRESHOLD, grantExclusiveAward } = require('../config/awards');
 const { emitToPost } = require('../socket');
+const { safeRecordDailyStreak, checkAndNotifyVoteMilestone } = require('../utils/retention');
 const AppError = require('../utils/AppError');
 
 const router = express.Router();
@@ -268,6 +269,7 @@ router.post('/:postId', authenticateToken, validate({ params: postIdParamSchema 
         }
 
         const userRes = await pool.query('SELECT username, avatar_url FROM users WHERE id = $1', [userId]);
+        await safeRecordDailyStreak(pool, userId, { io });
         if (io) {
             emitToPost(io, postId, 'new_comment', {
                 post_id: postId,
@@ -374,11 +376,16 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
     const { voteType } = req.validated.body;
 
     const client = await pool.connect();
+    let committed = false;
+    let commentOwner = null;
+    let karmaChange = 0;
+    let finalUserVote = 0;
+    let finalScore = 0;
     try {
         await client.query('BEGIN');
 
-        const commRes = await client.query('SELECT user_id, is_deleted FROM comments WHERE id = $1 FOR UPDATE', [commentId]);
-        const commentOwner = commRes.rows[0];
+        const commRes = await client.query('SELECT user_id, post_id, is_deleted FROM comments WHERE id = $1 FOR UPDATE', [commentId]);
+        commentOwner = commRes.rows[0];
         if (!commentOwner) {
             await client.query('ROLLBACK');
             return next(new AppError(404, 'Yorum bulunamadı.'));
@@ -393,9 +400,6 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
             [commentId, userId]
         );
         const existingVote = existingRes.rows[0];
-
-        let karmaChange = 0;
-        let finalUserVote = 0;
 
         if (existingVote) {
             if (existingVote.vote_type === voteType) {
@@ -431,17 +435,36 @@ router.post('/:id/vote', authenticateToken, validate({ params: idParamSchema, bo
             'SELECT COALESCE(SUM(vote_type), 0)::int AS score FROM comment_votes WHERE comment_id = $1',
             [commentId]
         );
+        finalScore = scoreRes.rows[0].score;
 
         await client.query('COMMIT');
-        res.json({
-            score: scoreRes.rows[0].score,
-            user_vote: finalUserVote
-        });
+        committed = true;
     } catch (err) {
         await client.query('ROLLBACK');
-        next(err);
+        return next(err);
     } finally {
         client.release();
+    }
+
+    if (committed) {
+        const io = req.app.get('io');
+        if (finalUserVote !== 0) {
+            await safeRecordDailyStreak(pool, userId, { io });
+        }
+        if (karmaChange > 0 && finalUserVote === 1 && commentOwner.user_id !== userId) {
+            await checkAndNotifyVoteMilestone(pool, io, {
+                targetType: 'comment',
+                targetId: commentId,
+                ownerId: commentOwner.user_id,
+                actorId: userId,
+                score: finalScore,
+                postId: commentOwner.post_id
+            });
+        }
+        res.json({
+            score: finalScore,
+            user_vote: finalUserVote
+        });
     }
 });
 

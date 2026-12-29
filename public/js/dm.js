@@ -6,6 +6,9 @@ import { notifyDesktopIfFallback } from './push.js';
 
 let socket = null;
 let currentChatUserId = null;
+let currentChatUsername = '';
+let currentChatStatus = null;
+let activeDmTab = 'chats';
 let modalBound = false;
 let dmUsersCache = [];
 let dmUnreadCount = 0;
@@ -91,8 +94,15 @@ function ensureDmModal() {
           <div class="modal-body pt-0 dm-modal-body" id="dmModalBody">
             <div class="row g-3" style="min-height: 420px;">
                 <div class="col-12 col-md-4 border-end-md dm-users-pane">
-                    <input type="search" id="dmUserSearch" class="form-control form-control-sm rounded-pill mb-2 bg-soft" placeholder="Kullanıcı ara...">
-                    <div id="dmUsersList" class="list-group list-group-flush overflow-auto" style="max-height: 360px;">
+                    <input type="search" id="dmUserSearch" class="form-control form-control-sm rounded-pill mb-2 bg-soft" placeholder="Kullanıcı ara veya mesaj isteği gönder...">
+                    <div id="dmInboxTabs" class="dm-inbox-tabs mb-2" role="tablist" aria-label="Mesaj kutusu">
+                        <button type="button" class="dm-inbox-tab active" data-dm-tab="chats" role="tab" aria-selected="true">Sohbetler</button>
+                        <button type="button" class="dm-inbox-tab" data-dm-tab="requests" role="tab" aria-selected="false">
+                            <span>İstekler</span>
+                            <span id="dmRequestsBadge" class="badge rounded-pill bg-danger ms-1 d-none">0</span>
+                        </button>
+                    </div>
+                    <div id="dmUsersList" class="list-group list-group-flush overflow-auto" style="max-height: 326px;">
                         <div class="text-center text-muted small mt-3">Kullanıcılar yükleniyor...</div>
                     </div>
                 </div>
@@ -106,12 +116,24 @@ function ensureDmModal() {
                         </div>
                         <span id="dmTypingIndicator" class="dm-typing-indicator d-none">yazıyor...</span>
                     </div>
-                    <div id="chatMessages" class="flex-grow-1 overflow-auto mb-3 dm-messages-area p-3 d-flex flex-column" style="height: 330px;">
+                    <div id="chatMessages" class="flex-grow-1 overflow-auto mb-2 dm-messages-area p-3 d-flex flex-column" style="height: 310px;">
                         <div class="text-muted small text-center my-auto">Sohbet başlatmak için soldan bir kullanıcı seçin.</div>
                     </div>
+                    <div id="dmRequestBar" class="dm-request-bar d-none mb-2">
+                        <div id="dmRequestPrompt" class="small fw-semibold mb-2"></div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" id="dmAcceptRequestBtn" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
+                                <i class="bi bi-check-lg me-1" aria-hidden="true"></i>Evet, İsteği Kabul Et
+                            </button>
+                            <button type="button" id="dmRejectRequestBtn" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
+                                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>Hayır, Kullanıcıyı Reddet
+                            </button>
+                        </div>
+                    </div>
+                    <div id="dmStatusNotice" class="dm-status-notice d-none small mb-2"></div>
                     <form id="dmForm" class="d-none mt-auto d-flex gap-2">
                         <input type="text" id="dmInput" class="form-control rounded-pill bg-soft" placeholder="Mesaj yaz..." autocomplete="off" maxlength="2000">
-                        <button type="submit" class="btn btn-primary rounded-circle px-3" aria-label="Gönder"><i class="bi bi-send-fill"></i></button>
+                        <button type="submit" id="dmSendBtn" class="btn btn-primary rounded-circle px-3" aria-label="Gönder"><i class="bi bi-send-fill"></i></button>
                     </form>
                 </div>
             </div>
@@ -160,30 +182,101 @@ function appendMessage(content, type, createdAt = new Date().toISOString()) {
     div.scrollTop = div.scrollHeight;
 }
 
+function renderStatusChip(u) {
+    if (u.dm_status === 'connected') {
+        return u.is_mutual_follow
+            ? '<span class="badge rounded-pill bg-soft text-muted border dm-mini-badge">Ekli</span>'
+            : '';
+    }
+    if (u.dm_status === 'outgoing_request') {
+        return '<span class="badge rounded-pill bg-soft text-muted border dm-mini-badge">Onay bekliyor</span>';
+    }
+    if (u.dm_status === 'incoming_request') {
+        return '<span class="badge rounded-pill badge-oc dm-mini-badge">İstek</span>';
+    }
+    if (u.dm_status === 'rejected' || u.dm_status === 'rejected_by_me') {
+        return '<span class="badge rounded-pill badge-locked dm-mini-badge">Reddedildi</span>';
+    }
+    return '<span class="badge rounded-pill bg-soft text-muted border dm-mini-badge">1 mesaj hakkı</span>';
+}
+
 function renderUsersList(users) {
     const list = document.getElementById('dmUsersList');
+    const reqBadge = document.getElementById('dmRequestsBadge');
+    const searchVal = (document.getElementById('dmUserSearch')?.value || '').trim();
     if (!list) return;
 
-    if (!users.length) {
-        list.innerHTML = '<div class="text-muted small text-center mt-3">Kullanıcı bulunamadı.</div>';
+    const incomingCount = users.filter((u) => u.dm_status === 'incoming_request').length;
+    if (reqBadge) {
+        reqBadge.textContent = String(incomingCount);
+        reqBadge.classList.toggle('d-none', incomingCount === 0);
+    }
+
+    let visible = users;
+    if (!searchVal) {
+        if (activeDmTab === 'requests') {
+            visible = users.filter((u) => u.dm_status === 'incoming_request');
+        } else {
+            visible = users.filter((u) => (
+                u.dm_status !== 'incoming_request' &&
+                u.dm_status !== 'rejected' &&
+                u.dm_status !== 'rejected_by_me'
+            ));
+        }
+    }
+
+    if (!visible.length) {
+        const msg = searchVal
+            ? 'Kullanıcı bulunamadı.'
+            : (activeDmTab === 'requests'
+                ? 'Bekleyen mesaj isteği yok.'
+                : 'Henüz sohbet yok. Karşılıklı takip ettiğin kişiler burada görünür veya yukarıdan kullanıcı arayıp mesaj isteği gönderebilirsin.');
+        list.innerHTML = `<div class="text-muted small text-center mt-3 px-2">${msg}</div>`;
         return;
     }
 
-    list.innerHTML = users.map((u) => {
+    list.innerHTML = visible.map((u) => {
         const avatar = safeUrl(u.avatar_url);
         const active = Number(currentChatUserId) === Number(u.id) ? 'active' : '';
+        const avatarEl = avatar
+            ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover flex-shrink-0" style="width:32px;height:32px;" alt="">`
+            : `<div class="post-avatar mb-0 flex-shrink-0" style="width:32px;height:32px;font-size:0.8rem;">${escapeHtml(u.username.charAt(0).toUpperCase())}</div>`;
+
+        if (!searchVal && activeDmTab === 'requests' && u.dm_status === 'incoming_request') {
+            return `
+            <div class="dm-req-inline-card ${active}" data-dm-req-card="${u.id}">
+                <button type="button" class="btn btn-link text-start text-decoration-none p-0 w-100 d-flex align-items-center gap-2" data-dm-user-id="${u.id}" data-dm-username="${escapeHtml(u.username)}" style="color:var(--text-main);">
+                    ${avatarEl}
+                    <div class="min-w-0 flex-grow-1">
+                        <div class="d-flex align-items-center justify-content-between gap-1">
+                            <span class="fw-semibold small text-truncate">u/${escapeHtml(u.username)}</span>
+                            ${Number(u.unread_count) > 0 ? `<span class="badge rounded-pill bg-danger">${u.unread_count}</span>` : ''}
+                        </div>
+                        ${u.last_message ? `<div class="text-muted text-truncate" style="font-size:0.75rem;">${escapeHtml(u.last_message)}</div>` : ''}
+                    </div>
+                </button>
+                <div class="dm-req-inline-actions mt-2">
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-2 py-1 fw-semibold flex-grow-1" data-dm-req-action="accept" data-dm-target-id="${u.id}" data-dm-target-name="${escapeHtml(u.username)}">
+                        Evet, Kabul Et
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2 py-1 fw-semibold flex-grow-1" data-dm-req-action="reject" data-dm-target-id="${u.id}" data-dm-target-name="${escapeHtml(u.username)}">
+                        Hayır, Reddet
+                    </button>
+                </div>
+            </div>`;
+        }
+
+        const chip = searchVal || u.dm_status !== 'connected' ? renderStatusChip(u) : '';
         return `
             <button type="button" class="list-group-item list-group-item-action dm-user-item border-0 ${active}" data-dm-user-id="${u.id}" data-dm-username="${escapeHtml(u.username)}">
                 <div class="d-flex align-items-center gap-2">
-                    ${avatar
-                        ? `<img src="${escapeHtml(avatar)}" class="rounded-circle object-fit-cover" style="width:32px;height:32px;" alt="">`
-                        : `<div class="post-avatar mb-0 flex-shrink-0" style="width:32px;height:32px;font-size:0.8rem;">${escapeHtml(u.username.charAt(0).toUpperCase())}</div>`
-                    }
+                    ${avatarEl}
                     <div class="text-truncate flex-grow-1 text-start">
                         <div class="d-flex align-items-center justify-content-between gap-1">
                             <span class="fw-semibold small text-truncate d-inline-flex align-items-center gap-1">
                                 ${u.is_online ? '<span class="online-dot" title="Çevrimiçi"></span>' : ''}
                                 <span>${escapeHtml(u.username)}</span>
+                                ${chip}
                             </span>
                             ${Number(u.unread_count) > 0 ? `<span class="badge rounded-pill bg-danger">${u.unread_count}</span>` : ''}
                         </div>
@@ -193,6 +286,93 @@ function renderUsersList(users) {
             </button>
         `;
     }).join('');
+}
+
+function applyChatStatusUi(status, username) {
+    currentChatStatus = status;
+    const reqBar = document.getElementById('dmRequestBar');
+    const reqPrompt = document.getElementById('dmRequestPrompt');
+    const notice = document.getElementById('dmStatusNotice');
+    const form = document.getElementById('dmForm');
+    const input = document.getElementById('dmInput');
+
+    reqBar?.classList.add('d-none');
+    notice?.classList.add('d-none');
+    form?.classList.add('d-none');
+
+    if (status === 'incoming_request') {
+        if (reqPrompt) {
+            reqPrompt.textContent = `u/${username} seninle ekli değil ve sana bir mesaj isteği gönderdi. Kabul edilsin mi?`;
+        }
+        reqBar?.classList.remove('d-none');
+    } else if (status === 'outgoing_request') {
+        if (notice) {
+            notice.innerHTML = '<i class="bi bi-hourglass-split me-1" aria-hidden="true"></i>Mesaj isteğin gönderildi. Karşı taraf isteği kabul edene kadar yeni mesaj gönderemezsin.';
+            notice.classList.remove('d-none');
+        }
+    } else if (status === 'rejected') {
+        if (notice) {
+            notice.innerHTML = '<i class="bi bi-slash-circle me-1" aria-hidden="true"></i>Bu kullanıcı mesaj isteğini reddetti.';
+            notice.classList.remove('d-none');
+        }
+    } else if (status === 'blocked') {
+        if (notice) {
+            notice.innerHTML = '<i class="bi bi-shield-x me-1" aria-hidden="true"></i>Bu kullanıcıyla mesajlaşma engellenmiş.';
+            notice.classList.remove('d-none');
+        }
+    } else if (status === 'none') {
+        if (notice) {
+            notice.innerHTML = '<i class="bi bi-envelope-paper me-1" aria-hidden="true"></i>Takip etmediğin bu kullanıcıya <strong>1 adet mesaj isteği</strong> gönderebilirsin. Kabul edildiğinde sohbete devam edebilirsin.';
+            notice.classList.remove('d-none');
+        }
+        form?.classList.remove('d-none');
+        if (input) input.placeholder = 'İlk mesaj isteğini yaz...';
+    } else {
+        form?.classList.remove('d-none');
+        if (input) input.placeholder = 'Mesaj yaz...';
+    }
+}
+
+async function handleDmRequestDecision(action, targetUserId, targetUsername) {
+    const uid = Number(targetUserId);
+    if (!uid) return;
+    try {
+        await apiFetch(`/dm/requests/${uid}/${action}`, { method: 'POST' });
+        if (action === 'accept') {
+            showToast(`u/${targetUsername || 'Kullanıcı'} mesaj isteği kabul edildi.`, 'success');
+            activeDmTab = 'chats';
+            document.querySelectorAll('#dmInboxTabs [data-dm-tab]').forEach((b) => {
+                const isAct = b.dataset.dmTab === 'chats';
+                b.classList.toggle('active', isAct);
+                b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+            });
+            await loadDmUsers(document.getElementById('dmUserSearch')?.value?.trim() || '');
+            if (Number(currentChatUserId) === uid) {
+                applyChatStatusUi('connected', targetUsername || currentChatUsername);
+            }
+        } else {
+            showToast(`u/${targetUsername || 'Kullanıcı'} mesaj isteği reddedildi.`, 'info');
+            if (Number(currentChatUserId) === uid) {
+                currentChatUserId = null;
+                currentChatUsername = '';
+                document.getElementById('dmModalBody')?.classList.remove('dm-mobile-chat-open');
+                document.getElementById('chatHeader')?.classList.add('d-none');
+                document.getElementById('dmRequestBar')?.classList.add('d-none');
+                document.getElementById('dmStatusNotice')?.classList.add('d-none');
+                document.getElementById('dmForm')?.classList.add('d-none');
+                const messagesDiv = document.getElementById('chatMessages');
+                if (messagesDiv) {
+                    messagesDiv.innerHTML = '<div class="text-muted small text-center my-auto">Sohbet başlatmak için soldan bir kullanıcı seçin.</div>';
+                }
+            }
+            await Promise.all([
+                loadDmUsers(document.getElementById('dmUserSearch')?.value?.trim() || ''),
+                refreshDmUnreadCount()
+            ]);
+        }
+    } catch (err) {
+        showToast(err.message || 'İşlem başarısız.', 'danger');
+    }
 }
 
 async function loadDmUsers(q = '') {
@@ -212,6 +392,7 @@ async function openChat(userId, username) {
         socket.emit('dm_typing', { receiverId: currentChatUserId, isTyping: false });
     }
     currentChatUserId = Number(userId);
+    currentChatUsername = username;
     lastRenderedDateKey = null;
     document.getElementById('dmModalBody')?.classList.add('dm-mobile-chat-open');
     document.getElementById('dmTypingIndicator')?.classList.add('d-none');
@@ -223,15 +404,19 @@ async function openChat(userId, username) {
     const header = document.getElementById('chatHeader');
     const titleEl = document.getElementById('dmChatTitle');
     const messagesDiv = document.getElementById('chatMessages');
-    const form = document.getElementById('dmForm');
 
     if (titleEl) titleEl.textContent = `@${username}`;
     header.classList.remove('d-none');
-    form.classList.remove('d-none');
+    document.getElementById('dmRequestBar')?.classList.add('d-none');
+    document.getElementById('dmStatusNotice')?.classList.add('d-none');
+    document.getElementById('dmForm')?.classList.add('d-none');
     messagesDiv.innerHTML = '<div class="text-center small text-muted my-auto">Yükleniyor...</div>';
 
     try {
-        const messages = await apiFetch(`/dm/history/${userId}`);
+        const [messages, statusInfo] = await Promise.all([
+            apiFetch(`/dm/history/${userId}`),
+            apiFetch(`/dm/status/${userId}`)
+        ]);
         const me = getCurrentUser();
         messagesDiv.innerHTML = '';
         if (!messages.length) {
@@ -242,6 +427,7 @@ async function openChat(userId, username) {
                 appendMessage(m.content, type, m.created_at);
             });
         }
+        applyChatStatusUi(statusInfo?.dm_status || 'connected', statusInfo?.username || username);
         refreshDmUnreadCount();
     } catch {
         messagesDiv.innerHTML = '<div class="text-danger small text-center my-auto">Mesaj geçmişi yüklenemedi.</div>';
@@ -296,7 +482,41 @@ function bindDmModalEvents() {
         searchTimer = setTimeout(() => loadDmUsers(searchInput.value.trim()), 250);
     });
 
+    document.getElementById('dmInboxTabs')?.addEventListener('click', (e) => {
+        const tabBtn = e.target.closest('[data-dm-tab]');
+        if (!tabBtn) return;
+        activeDmTab = tabBtn.dataset.dmTab === 'requests' ? 'requests' : 'chats';
+        document.querySelectorAll('#dmInboxTabs [data-dm-tab]').forEach((b) => {
+            const isAct = b === tabBtn;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        renderUsersList(dmUsersCache);
+    });
+
+    document.getElementById('dmAcceptRequestBtn')?.addEventListener('click', () => {
+        if (currentChatUserId) {
+            void handleDmRequestDecision('accept', currentChatUserId, currentChatUsername);
+        }
+    });
+
+    document.getElementById('dmRejectRequestBtn')?.addEventListener('click', () => {
+        if (currentChatUserId) {
+            void handleDmRequestDecision('reject', currentChatUserId, currentChatUsername);
+        }
+    });
+
     usersList.addEventListener('click', (e) => {
+        const reqActionBtn = e.target.closest('[data-dm-req-action]');
+        if (reqActionBtn) {
+            e.stopPropagation();
+            void handleDmRequestDecision(
+                reqActionBtn.dataset.dmReqAction,
+                reqActionBtn.dataset.dmTargetId,
+                reqActionBtn.dataset.dmTargetName
+            );
+            return;
+        }
         const btn = e.target.closest('[data-dm-user-id]');
         if (!btn) return;
         openChat(btn.dataset.dmUserId, btn.dataset.dmUsername);
@@ -323,11 +543,19 @@ function bindDmModalEvents() {
             if (emptyPlaceholder) emptyPlaceholder.remove();
             appendMessage(content, 'sent', saved.created_at);
             input.value = '';
+            if (saved.dm_status === 'outgoing_request') {
+                applyChatStatusUi('outgoing_request', currentChatUsername);
+                showToast('Mesaj isteğin gönderildi. Onaylandığında sohbete devam edebilirsin.', 'success');
+                void loadDmUsers(searchInput.value.trim());
+            } else if (currentChatStatus === 'incoming_request' || currentChatStatus === 'rejected_by_me') {
+                applyChatStatusUi('connected', currentChatUsername);
+                void loadDmUsers(searchInput.value.trim());
+            }
         } catch (err) {
             showToast(err.message || 'Mesaj gönderilemedi.', 'danger');
         } finally {
             input.disabled = false;
-            input.focus();
+            if (!dmForm.classList.contains('d-none')) input.focus();
         }
     });
 }
@@ -421,30 +649,58 @@ export function initRealtime() {
     socket.on('receive_message', (data) => {
         const modalEl = document.getElementById('dmModal');
         const isModalOpen = modalEl && modalEl.classList.contains('show');
+        const cached = dmUsersCache.find((u) => Number(u.id) === Number(data.sender_id));
         if (isModalOpen && Number(currentChatUserId) === Number(data.sender_id)) {
             appendMessage(data.content, 'received', data.created_at);
             document.getElementById('dmTypingIndicator')?.classList.add('d-none');
             apiFetch(`/dm/read/${data.sender_id}`, { method: 'PUT' }).catch(() => {});
+            if (data.is_request) {
+                applyChatStatusUi('incoming_request', data.sender_username || currentChatUsername);
+                void loadDmUsers(document.getElementById('dmUserSearch')?.value?.trim() || '');
+            }
         } else {
             setDmUnreadCount(dmUnreadCount + 1);
-            const cached = dmUsersCache.find((u) => Number(u.id) === Number(data.sender_id));
-            if (cached) {
+            if (cached && !data.is_request) {
                 cached.unread_count = Number(cached.unread_count || 0) + 1;
                 cached.last_message = data.content;
                 renderUsersList(dmUsersCache);
+            } else {
+                void loadDmUsers(document.getElementById('dmUserSearch')?.value?.trim() || '');
             }
-            showToast(`${data.sender_username || 'Yeni mesaj'}: ${data.content}`, 'info', {
+            const label = data.is_request
+                ? `${data.sender_username || 'Yeni kullanıcı'} sana mesaj isteği gönderdi: ${data.content}`
+                : `${data.sender_username || 'Yeni mesaj'}: ${data.content}`;
+            showToast(label, 'info', {
                 actionLabel: 'Aç',
                 onAction: () => openDmModal(data.sender_id, data.sender_username)
             });
             void notifyDesktopIfFallback({
-                title: `${data.sender_username || 'Yeni Mesaj'} — Needit DM`,
+                title: data.is_request
+                    ? `${data.sender_username || 'Yeni İstek'} — Mesaj İsteği`
+                    : `${data.sender_username || 'Yeni Mesaj'} — Needit DM`,
                 body: data.content,
                 url: `/?dm=${data.sender_id}&dmUser=${encodeURIComponent(data.sender_username || '')}`,
                 tag: `dm-${data.sender_id}`,
                 type: 'dm',
                 data: { senderId: data.sender_id, senderUsername: data.sender_username }
             });
+        }
+    });
+
+    socket.on('dm_request_updated', async (data) => {
+        if (!data) return;
+        const otherId = Number(data.other_user_id);
+        void loadDmUsers(document.getElementById('dmUserSearch')?.value?.trim() || '');
+        if (Number(currentChatUserId) === otherId) {
+            try {
+                const statusInfo = await apiFetch(`/dm/status/${otherId}`);
+                applyChatStatusUi(statusInfo?.dm_status || data.status, statusInfo?.username || currentChatUsername);
+            } catch {
+                // ignore
+            }
+        }
+        if (data.status === 'accepted' && data.actor_username && data.actor_username !== getCurrentUser()?.username) {
+            showToast(`u/${data.actor_username} mesaj isteğini kabul etti.`, 'success');
         }
     });
 

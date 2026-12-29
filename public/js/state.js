@@ -60,7 +60,10 @@ export async function refreshCurrentUser() {
             onboarding_completed: currentUser.onboarding_completed !== false,
             karma: currentUser.karma,
             coins: currentUser.coins,
-            avatar_url: currentUser.avatar_url
+            avatar_url: currentUser.avatar_url,
+            streak_current: Number(currentUser.streak_current ?? currentUser.streak?.current ?? 0),
+            streak_longest: Number(currentUser.streak_longest ?? currentUser.streak?.longest ?? 0),
+            streak_active_today: Boolean(currentUser.streak_active_today ?? currentUser.streak?.active_today ?? false)
         }));
     } catch {
         currentUser = null;
